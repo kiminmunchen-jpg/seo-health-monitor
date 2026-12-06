@@ -143,6 +143,7 @@ const { createRunner, fakeWeb } = require('./harness');
     ['age', 'commercial', ['mietwagen ab 18', 'mietwagen fahrer unter 25']],
     ['insurance explained', 'informational', ['mietwagen versicherung erklärt']],
     ['full cover', 'commercial', ['vollkasko ohne selbstbeteiligung mietwagen']],
+    ['vans mixed', 'transactional', ['umzugswagen mieten', 'transporter mieten münchen']],
   ].map(([name, intent, keywords]) => ({ name, intent, keywords }));
   await run(null, 'Prepare keywords', [{ json: { pages } }], { code: 'return $input.all();' });
   const out = (await run('keywords/match_pages.js', 'Match pages', [{ json: { clusters, problems: [] } }]))[0].json;
@@ -167,6 +168,8 @@ const { createRunner, fakeWeb } = require('./harness');
   assert.strictEqual(page('customer service'), '', 'never the Tallinn delivery-service page');
   assert.ok(!page('munich branch').includes('langzeitmiete'), 'opening hours are not long-term rental');
   assert.strictEqual(page('age'), '/mietwagen-ab-18-jahren/');
+  assert.strictEqual(page('vans mixed'), '/lkw-mieten', 'general van keyword split from the Munich one: no Munich page for it');
+  assert.strictEqual(page('vans mixed – münchen'), '/lkw/muenchen');
   assert.strictEqual(page('insurance explained'), '/help-center/articles/vollkasko/');
   assert.strictEqual(page('full cover'), '/help-center/app/articles/ohne-selbstbeteiligung/');
   assert.strictEqual(page('payment'), '/help-center/articles/mietwagen-ohne-kreditkarte/');

@@ -24,7 +24,10 @@ const { clusters: inputClusters, problems } = $input.first().json;
 // ---------- Words ----------
 const STOP = new Set(['in', 'im', 'am', 'an', 'ab', 'bei', 'der', 'die', 'das', 'den', 'dem', 'des', 'und', 'mit', 'von', 'vom',
   'zu', 'zum', 'zur', 'fuer', 'auf', 'ohne', 'was', 'wie', 'ein', 'eine', 'einen', 'the', 'a', 'an', 'for', 'and', 'of',
-  'to', 'at', 'near', 'with', 'without', 'is', 'what', 'how', 'my', 'me', 'de', 'la', 'le', 'et', 'en', 'bedeutet', 'erklaert']);
+  'to', 'at', 'near', 'with', 'without', 'is', 'what', 'how', 'my', 'me', 'de', 'la', 'le', 'et', 'en', 'bedeutet', 'erklaert',
+  // question words in help-article URLs ("kann-ich-bei-sixt-ohne-kreditkarte-mieten")
+  'kann', 'ich', 'sie', 'ist', 'wird', 'welche', 'welcher', 'welches', 'gibt', 'es', 'mein', 'meine', 'meinen', 'man', 'wo', 'wann',
+  'warum', 'muss', 'darf', 'soll', 'einer', 'eines', 'oder', 'als']);
 // The site's own brand ("sixt") says nothing about which page fits
 const brand = (String(pages[0] || '').match(/^https?:\/\/(?:www\.)?([a-z0-9-]+)\./i) || [])[1];
 if (brand) STOP.add(brand.toLowerCase());
@@ -46,6 +49,7 @@ const SYNONYMS = {
   luxusautos: ['luxusautos', 'luxusauto', 'luxus', 'luxuswagen'],
   cabrio: ['cabrio', 'cabriolet', 'cabrios'],
   langzeitmiete: ['langzeitmiete', 'langzeit', 'langzeitmieten'],
+  kontakt: ['kontakt', 'kundenservice', 'kundendienst', 'hotline', 'support'],
   abo: ['abo', 'autoabo', 'plus'], // SIXT+ is the car subscription
   versicherung: ['versicherung', 'vollkasko', 'schutzpaket', 'schutzpakete', 'haftpflicht', 'haftungsreduzierung'],
 };
@@ -120,8 +124,10 @@ for (const c of inputClusters) {
     (groups[key] = groups[key] || []).push(k);
   }
   const withPlace = Object.keys(groups).filter(Boolean);
-  if (withPlace.length <= 1) { clusters.push(c); continue; }
-  problems.push(`"${c.name}" mixed ${withPlace.length} places; split into one group per place`);
+  // Split when keywords name different places, or some name a place and some don't
+  // ("transporter mieten" and "transporter mieten münchen" need different pages)
+  if (!withPlace.length || Object.keys(groups).length === 1) { clusters.push(c); continue; }
+  problems.push(`"${c.name}" mixed ${withPlace.length > 1 ? `${withPlace.length} places` : 'place-specific and general keywords'}; split into one group per place`);
   for (const [key, kws] of Object.entries(groups)) {
     // Name the part after the place as the keyword writes it (österreich, not oesterreich)
     const label = key ? kws[0].split(/\s+/).find(t => words(t).some(w => key.split(' ').includes(w))) || key : '';
