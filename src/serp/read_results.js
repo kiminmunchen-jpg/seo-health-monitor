@@ -31,13 +31,19 @@ asked.forEach((a, i) => {
     return;
   }
   const items = (task.result || [])[0]?.items || [];
-  const organic = items.filter(x => x.type === 'organic').sort((x, y) => (x.rank_group || 99) - (y.rank_group || 99));
+  // Organic results in page order. The position is DataForSEO's rank_group; if that is missing, the order on the page.
+  const organic = items.filter(x => x.type === 'organic')
+    .map((o, i) => ({ ...o, pos: Number(o.rank_group) || i + 1, domain: o.domain || String(o.url || '').replace(/^https?:\/\//i, '').split('/')[0] }))
+    .sort((x, y) => x.pos - y.pos);
   // Best organic position per brand
   const best = {};
   for (const o of organic) {
     const b = brandOf(o.domain);
-    if (b && !best[b]) best[b] = { position: o.rank_group, url: o.url };
+    if (b && !best[b]) best[b] = { position: o.pos, url: o.url };
   }
+  // Which SERP features were on the page, for checking the data ("organic:8, paid:4, ai_overview:1, ...")
+  const types = {};
+  for (const x of items) types[x.type] = (types[x.type] || 0) + 1;
   const ours = best[settings.ourBrand] || null;
   const rivals = Object.entries(best).filter(([b]) => b !== settings.ourBrand).sort((x, y) => x[1].position - y[1].position);
   const ads = [...new Set(items.filter(x => x.type === 'paid').map(x => brandOf(x.domain) || String(x.domain || '').replace(/^www\./, '')))];
@@ -60,6 +66,9 @@ asked.forEach((a, i) => {
     citedBrands,
     // Does Google rank the page the keyword workflow suggested?
     matchesSuggestion: ours && a.suggestedPage ? (clean(ours.url) === clean(a.suggestedPage) ? 'yes' : 'no') : '',
+    organicCount: organic.length,
+    features: Object.entries(types).map(([t, c]) => `${t}:${c}`).join(', '),
+    topDomains: organic.slice(0, 10).map(o => `${o.pos}. ${String(o.domain).replace(/^www\./, '')}`).join(' | '),
   });
 });
 

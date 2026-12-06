@@ -88,6 +88,20 @@ async function runWeek(answers, history) {
   assert.ok(w2.summary.message.includes('🟠 SIXT no longer cited'));
   assert.ok(w2.summary.visibility.reduce((s, b) => s + b.visibility, 0) <= 100, 'shares add up to at most 100%');
   assert.ok(!w2.summary.message.includes('failed'));
+  // Real first run (6 Dec): a 403 with DataForSEO's JSON as the error text, and pages whose organic items have no rank_group
+  {
+    const raw = '403 - "{\\"version\\":\\"0.1.20261117\\",\\"status_code\\":40104,\\"status_message\\":\\"Please verify your account before using the API. You can complete verification in the user panel: https:\\\\/\\\\/app.dataforseo.com\\\\/ .\\",\\"tasks\\":null}"';
+    const noRank = { status_code: 20000, tasks: [{ status_code: 20000, cost: 0.002, result: [{ items: [aiOverview(['www.sixt.de']),
+      { type: 'organic', url: 'https://www.check24.de/mietwagen/' }, { type: 'organic', domain: 'www.sixt.de', url: 'https://www.sixt.de/m/' }] }] }] };
+    const empty = { status_code: 20000, tasks: [{ status_code: 20000, cost: 0.002, result: [{ items: [aiOverview(['www.sixt.de'])] }] }] };
+    const w3 = await runWeek([noRank, empty, { error: { message: raw } }], []);
+    assert.strictEqual(w3.cmp.results[0].ourPosition, 2, 'position from page order when rank_group is missing');
+    assert.strictEqual(w3.cmp.results[0].positions.Check24, 1, 'domain taken from the URL when missing');
+    assert.ok(w3.summary.message.includes('⚠️ 1 results pages had no organic results'));
+    assert.ok(w3.summary.message.includes('SIXT not in the top 10 for <b>0</b>'), 'an empty page is not "not ranking"');
+    assert.ok(w3.summary.message.includes('failed: Please verify your account before using the API.'), 'short error text');
+    assert.ok(w3.summary.report.includes('features: ai_overview:1, organic:2'));
+  }
   console.log(w2.summary.message);
   console.log('\n' + w2.summary.report);
   console.log('\nSERP watch: all tests passed.');

@@ -10,6 +10,12 @@ const settings = $('Settings').first().json;
 const us = settings.ourBrand;
 const { results, failed, cost, skipped, changes, previousRun } = $('Compare with last run').first().json;
 
+// DataForSEO errors arrive as a long JSON string: keep only its status_message
+// (it may be escaped once more: \"status_message\":\"...\")
+const shortReason = r => {
+  const m = String(r).match(/\\?"status_message\\?"\s*:\s*\\?"(.*?)\\?"/);
+  return (m ? m[1] : String(r)).replace(/\\+\//g, '/').slice(0, 200);
+};
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const n = results.length;
 const allClicks = n * Object.values(CTR).reduce((s, c) => s + c, 0);
@@ -23,10 +29,12 @@ const brands = settings.brands.map(b => {
     visibility: allClicks ? Math.round(1000 * clicks / allClicks) / 10 : 0 };
 }).filter(b => b.top10 > 0).sort((a, b) => b.visibility - a.visibility);
 
-const missing = results.filter(r => !r.ourPosition).map(r => r.keyword);
+const missing = results.filter(r => !r.ourPosition && r.organicCount > 0).map(r => r.keyword);
 const ai = results.filter(r => r.aiOverview);
 const aiCited = ai.filter(r => r.oursCited);
 const wrongPage = results.filter(r => r.matchesSuggestion === 'no');
+// A results page without organic results means the data isn't what we expect: say so instead of reporting "not ranking"
+const noOrganic = results.filter(r => r.organicCount === 0);
 
 // ---------- Plain report (n8n) ----------
 const report = [
@@ -39,6 +47,7 @@ const report = [
   `AI OVERVIEW on ${ai.length} of ${n} keywords; ${us} cited in ${aiCited.length}`,
   `GOOGLE RANKS ANOTHER ${us} PAGE THAN SUGGESTED: ${wrongPage.map(r => `${r.keyword} → ${r.ourUrl}`).join('; ') || '–'}`,
   ...(failed.length ? ['', `FAILED (${failed.length}): ${failed.slice(0, 5).map(f => `${f.keyword}: ${f.reason}`).join('; ')}`] : []),
+  '', 'PER KEYWORD (for checking)', ...results.map(r => `  ${r.keyword}: ${r.organicCount} organic [${r.topDomains}] · features: ${r.features}`),
   `Cost: $${cost} (DataForSEO)${skipped ? `; ${skipped} keywords over the limit were skipped` : ''}`,
 ].join('\n');
 
@@ -63,7 +72,8 @@ const message = [
   `${us} not in the top 10 for <b>${missing.length}</b> of ${n}${missing.length ? ': ' + esc(missing.slice(0, 5).join(', ')) + (missing.length > 5 ? ', …' : '') : ''}`,
   `AI Overview on <b>${ai.length}</b> keywords · ${us} cited in <b>${aiCited.length}</b>`,
   ...(wrongPage.length ? [`Google ranks a different ${us} page than suggested for <b>${wrongPage.length}</b> keywords`] : []),
-  ...(failed.length ? ['', `⚠️ ${failed.length} keywords failed: ${esc(failed[0].reason)}`] : []),
+  ...(noOrganic.length ? ['', `⚠️ ${noOrganic.length} results pages had no organic results – positions for those keywords are unknown, not "not ranking"`] : []),
+  ...(failed.length ? ['', `⚠️ ${failed.length} keywords failed: ${esc(shortReason(failed[0].reason))}`] : []),
   '', '<i>Per keyword: SEO Overview sheet → Keywords tab</i>',
 ].join('\n');
 
