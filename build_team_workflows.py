@@ -66,12 +66,12 @@ class Flow:
         return self.add({"name": name, "type": "n8n-nodes-base.dataTable", "typeVersion": 1, "parameters": params, **extra}, x, y)
 
     def form_trigger(self, name, title, description, fields, x, y):
-        return self.add({"name": name, "type": "n8n-nodes-base.formTrigger", "typeVersion": 2.2, "parameters": {
+        return self.add({"name": name, "type": "n8n-nodes-base.formTrigger", "typeVersion": 2.7, "parameters": {
             "formTitle": title, "formDescription": description,
             "formFields": {"values": fields}, "options": {}}}, x, y)
 
     def form_end(self, name, title, message, x, y):
-        return self.add({"name": name, "type": "n8n-nodes-base.form", "typeVersion": 1, "parameters": {
+        return self.add({"name": name, "type": "n8n-nodes-base.form", "typeVersion": 2.6, "parameters": {
             "operation": "completion", "completionTitle": title, "completionMessage": message, "options": {}}}, x, y)
 
     def gemini(self, name, x, y):
@@ -208,9 +208,9 @@ def competitor_ads(local):
     settings = f.code("Settings", "competitors/settings.js", 220, 100, {"'__PROJECT_ID__'": json.dumps(local.get("bigQueryProjectId", "YOUR_PROJECT_ID"))})
     history = f.table("Load history", "get", 440, 100, alwaysOutputData=True)
     query = f.code("Build query", "competitors/build_query.js", 660, 100)
-    bq = {"name": "BigQuery", "type": "n8n-nodes-base.googleBigQuery", "typeVersion": 2.1, "alwaysOutputData": True,
+    bq = {"name": "BigQuery", "type": "n8n-nodes-base.googleBigQuery", "typeVersion": 2.2, "alwaysOutputData": True,
           "parameters": {"authentication": "serviceAccount", "operation": "executeQuery",
-                         "projectId": {"__rl": True, "mode": "id", "value": "={{ $json.projectId }}"},
+                         "projectId": {"__rl": True, "mode": "id", "value": local.get("bigQueryProjectId", "YOUR_PROJECT_ID")},
                          "sqlQuery": "={{ $json.sql }}", "options": {}}}
     if local.get("googleApi"):
         bq["credentials"] = {"googleApi": local["googleApi"]}

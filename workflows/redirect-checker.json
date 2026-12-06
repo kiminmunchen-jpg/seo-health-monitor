@@ -20,7 +20,7 @@
     {
       "name": "Redirect form",
       "type": "n8n-nodes-base.formTrigger",
-      "typeVersion": 2.2,
+      "typeVersion": 2.7,
       "parameters": {
         "formTitle": "Redirect check",
         "formDescription": "One redirect per line: the old URL, then the URL it should end at (comma, tab or arrow between them).",
@@ -142,7 +142,7 @@
     {
       "name": "Show result",
       "type": "n8n-nodes-base.form",
-      "typeVersion": 1,
+      "typeVersion": 2.6,
       "parameters": {
         "operation": "completion",
         "completionTitle": "Redirect check finished",

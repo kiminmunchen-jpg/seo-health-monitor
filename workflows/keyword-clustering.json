@@ -20,7 +20,7 @@
     {
       "name": "Keyword form",
       "type": "n8n-nodes-base.formTrigger",
-      "typeVersion": 2.2,
+      "typeVersion": 2.7,
       "parameters": {
         "formTitle": "Keyword clustering",
         "formDescription": "Paste keywords (one per line, or a CSV export: the first column is used).",
@@ -237,7 +237,7 @@
     {
       "name": "Show result",
       "type": "n8n-nodes-base.form",
-      "typeVersion": 1,
+      "typeVersion": 2.6,
       "parameters": {
         "operation": "completion",
         "completionTitle": "Keyword clustering finished",
