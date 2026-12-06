@@ -5,7 +5,9 @@ const { brands, changes, previousRun, rowsFromBigQuery, unmatchedAdvertisers } =
 const countries = [...new Set(brands.map(b => b.country))].sort();
 // 1234567 -> "1.2M"
 const short = n => n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(0) + 'k' : String(n);
-const shown = b => (b.shownMax ? `shown ${short(b.shownMin)}–${short(b.shownMax)}` : 'shown: no data');
+// With open-ended ads there is no upper bound: "shown 1.2M+"
+const shown = b => b.openEnded ? `shown ${short(b.shownMin)}+ (${b.openEnded} ${b.openEnded === 1 ? 'ad has' : 'ads have'} no upper bound)`
+  : b.shownMax ? `shown ${short(b.shownMin)}–${short(b.shownMax)}` : 'shown: no data';
 const where = b => b.surfaces.slice(0, 3).map(x => `${x.name} ${x.ads}`).join(', ') || 'surface: no data';
 const tables = countries.map(country => {
   const rows = brands.filter(b => b.country === country).sort((a, b) => b.activeAds - a.activeAds);

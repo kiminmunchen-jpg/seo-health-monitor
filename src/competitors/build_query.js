@@ -26,6 +26,12 @@ if (!/^[a-z0-9 ()|\-.\\^$]+$/i.test(pattern) || pattern.includes("'")) throw new
 const countries = settings.countries.filter(c => /^[A-Z]{2}$/.test(c)).map(c => `'${c}'`).join(', ');
 const days = Math.max(1, Math.min(90, Number(settings.lookbackDays) || 7));
 const since = `DATE_SUB(CURRENT_DATE(), INTERVAL ${days} DAY)`;
+// The most-shown ads have an open-ended range: their upper bound is a huge placeholder number, and adding those up
+// overflows. They are counted separately (open_ended) and left out of shown_max; sums use FLOAT64 so they can't overflow.
+const OPEN = '1e12';
+const lower = expr => `SUM(CAST(${expr} AS FLOAT64))`;
+const upper = expr => `SUM(IF(CAST(${expr} AS FLOAT64) >= ${OPEN}, 0, CAST(${expr} AS FLOAT64)))`;
+const open = expr => `COUNTIF(CAST(${expr} AS FLOAT64) >= ${OPEN})`;
 
 const sql = `
 WITH active AS (
@@ -47,16 +53,18 @@ WITH active AS (
 SELECT advertiser, country, format, 'ALL' AS surface,
   COUNT(DISTINCT creative) AS active_ads,
   COUNT(DISTINCT IF(is_new, creative, NULL)) AS new_ads,
-  SUM(shown_min) AS shown_min,
-  SUM(shown_max) AS shown_max
+  ${lower('shown_min')} AS shown_min,
+  ${upper('shown_max')} AS shown_max,
+  ${open('shown_max')} AS open_ended
 FROM active
 GROUP BY 1, 2, 3
 UNION ALL
 SELECT advertiser, country, format, s.${COL.surface} AS surface,
   COUNT(DISTINCT creative) AS active_ads,
   COUNT(DISTINCT IF(is_new, creative, NULL)) AS new_ads,
-  SUM(s.${COL.shownMin}) AS shown_min,
-  SUM(s.${COL.shownMax}) AS shown_max
+  ${lower(`s.${COL.shownMin}`)} AS shown_min,
+  ${upper(`s.${COL.shownMax}`)} AS shown_max,
+  ${open(`s.${COL.shownMax}`)} AS open_ended
 FROM active, UNNEST(surfaces) AS s
 GROUP BY 1, 2, 3, 4
 `.trim();

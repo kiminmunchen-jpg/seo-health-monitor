@@ -32,7 +32,7 @@ const per = (advertiser, country, format, surface, active, min, max) =>
     total('EUROPCAR International SASU', 'DE', 'TEXT', 80, 5, 100000, 200000),
     per('EUROPCAR International SASU', 'DE', 'TEXT', 'SEARCH', 80, 100000, 200000),
     total('Europcar Nederland B.V.', 'FR', 'VIDEO', 12, 1, null, null),
-    total('Hertz Autovermietung GmbH', 'DE', 'TEXT', 40, 3, 60000, 120000),
+    { ...total('Hertz Autovermietung GmbH', 'DE', 'TEXT', 40, 3, 60000, 120000), open_ended: '2' },
     total('Sixty Something Ltd', 'DE', 'TEXT', 5, 0, 10, 20),
     total('UNIVERSAL RENT A CAR ESTABLISHMENT (europcar franchisee)', 'DE', 'TEXT', 27, 0, 10, 20),
   ];
@@ -42,6 +42,10 @@ const per = (advertiser, country, format, surface, active, min, max) =>
   assert.match(w1.query.sql, /r\.surface_serving_stats\.surface_serving_stats AS surfaces/);
   assert.match(w1.query.sql, /UNION ALL[\s\S]*UNNEST\(surfaces\) AS s/);
   assert.match(w1.query.sql, /r'\(\\bsixt\\b\)\|\(\^europcar\)/);
+  // No integer overflow: sums in FLOAT64, open-ended upper bounds counted, not added
+  assert.match(w1.query.sql, /SUM\(CAST\(shown_min AS FLOAT64\)\)/);
+  assert.match(w1.query.sql, /COUNTIF\(CAST\(shown_max AS FLOAT64\) >= 1e12\) AS open_ended/);
+  assert.ok(!/SUM\(shown_max\)/.test(w1.query.sql));
   // Grouping: legal names added up, surfaces kept apart from totals
   const sixtDE = w1.agg.brands.find(b => b.brand === 'SIXT' && b.country === 'DE');
   assert.deepStrictEqual([sixtDE.activeAds, sixtDE.newAds, sixtDE.textAds, sixtDE.imageAds, sixtDE.shownMin, sixtDE.shownMax],
@@ -52,6 +56,7 @@ const per = (advertiser, country, format, surface, active, min, max) =>
   assert.ok(w1.summary.report.includes('shown 450k–1.0M'));
   assert.ok(w1.summary.report.includes('where: Search 135, YouTube 20'));
   assert.ok(w1.summary.report.includes('shown: no data'), 'missing ranges shown honestly');
+  assert.ok(w1.summary.report.includes('shown 60k+ (2 ads have no upper bound)'), 'open-ended ranges shown as "+"');
   assert.deepStrictEqual(Object.keys(w1.rows[0]).sort(), ['active_ads', 'brand', 'country', 'image_ads', 'new_ads', 'period_days',
     'run_id', 'shown_max', 'shown_min', 'surfaces', 'text_ads', 'video_ads']);
   assert.strictEqual(w1.rows.find(r => r.brand === 'SIXT').surfaces, 'Search:135|YouTube:20');

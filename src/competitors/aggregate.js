@@ -19,7 +19,7 @@ for (const r of rows) {
   const brand = brandOf(r.advertiser);
   if (!brand) { unmatched.add(r.advertiser); continue; }
   const key = `${brand}|${r.country}`;
-  const g = groups[key] = groups[key] || { brand, country: r.country, active: 0, fresh: 0, shownMin: 0, shownMax: 0,
+  const g = groups[key] = groups[key] || { brand, country: r.country, active: 0, fresh: 0, shownMin: 0, shownMax: 0, openEnded: 0,
     formats: {}, surfaces: {}, advertisers: new Set() };
   g.advertisers.add(r.advertiser);
   if (String(r.surface).toUpperCase() === 'ALL') {
@@ -27,6 +27,7 @@ for (const r of rows) {
     g.fresh += num(r.new_ads);
     g.shownMin += num(r.shown_min);
     g.shownMax += num(r.shown_max);
+    g.openEnded += num(r.open_ended); // ads shown so often that Google gives no upper bound
     const format = String(r.format || 'OTHER').toUpperCase();
     g.formats[format] = (g.formats[format] || 0) + num(r.active_ads);
   } else {
@@ -44,6 +45,7 @@ const brands = Object.values(groups).map(g => ({
   newAds: g.fresh,
   shownMin: g.shownMin,
   shownMax: g.shownMax,
+  openEnded: g.openEnded,
   textAds: g.formats.TEXT || 0,
   imageAds: g.formats.IMAGE || 0,
   videoAds: g.formats.VIDEO || 0,
