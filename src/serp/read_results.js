@@ -60,6 +60,13 @@ asked.forEach((a, i) => {
     if (b && !best[b]) best[b] = { position: o.pos, url: o.url };
   }
   // Which SERP features were on the page, for checking the data ("organic:8, paid:4, ai_overview:1, ...")
+  // Data check: Google never fills its top 10 with one site, so 4+ results from one domain means the page wasn't
+  // read correctly (seen on 6 Dec: gelbeseiten.de 9 times for "sixt kundenservice"). Such keywords are flagged and
+  // left out of share of voice, "not in top 10" and changes.
+  const perDomain = {};
+  for (const o of organic) { const d = registrable(o.domain); perDomain[d] = (perDomain[d] || 0) + 1; }
+  const [topDomain, topCount] = Object.entries(perDomain).sort((x, y) => y[1] - x[1])[0] || ['', 0];
+  const suspicious = topCount >= 4 ? `${topDomain} ${topCount} times in the top 10` : '';
   const types = {};
   for (const x of items) types[x.type] = (types[x.type] || 0) + 1;
   const ours = best[settings.ourBrand] || null;
@@ -87,6 +94,7 @@ asked.forEach((a, i) => {
     matchesSuggestion: ours && ours.url && a.suggestedPage ? (clean(ours.url) === clean(a.suggestedPage) ? 'yes' : 'no') : '',
     unresolved: organic.filter(o => !o.resolved).length,
     organicCount: organic.length,
+    suspicious,
     checkUrl,
     features: Object.entries(types).map(([t, c]) => `${t}:${c}`).join(', '),
     topDomains: organic.slice(0, 10).map(o => `${o.pos}. ${String(o.domain).replace(/^www\./, '')}`).join(' | '),

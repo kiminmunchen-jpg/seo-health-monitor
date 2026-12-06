@@ -43,7 +43,7 @@ async function runWeek(answers, history) {
   ];
   const w1 = await runWeek(week1, []);
   assert.deepStrictEqual(w1.picked.map(p => p.keyword), ['Mietwagen München', 'transporter mieten', 'mietwagen mallorca'], 'one market, no duplicates, no empty rows');
-  assert.deepStrictEqual(w1.picked[0].body, [{ keyword: 'mietwagen münchen', location_name: 'Germany', language_name: 'German', device: 'desktop', depth: 10, resolve_goto_urls: true }]);
+  assert.deepStrictEqual(w1.picked[0].body, [{ keyword: 'mietwagen münchen', location_name: 'Germany', language_name: 'German', device: 'desktop', depth: 10, resolve_goto_urls: false }]);
 
   const [munich, van] = w1.cmp.results;
   assert.strictEqual(munich.ourPosition, 1, 'best of sixt.de #1 and sixt.com #4');
@@ -115,7 +115,6 @@ async function runWeek(answers, history) {
     assert.strictEqual(r.ourUrl, '', 'the real URL is unknown, not google.com/goto');
     assert.strictEqual(r.matchesSuggestion, '', 'no yes/no without the real URL');
     assert.ok(w4.summary.message.includes('2 results came as Google redirect links'));
-    assert.strictEqual(w4.picked[0].body[0].resolve_goto_urls, true);
   }
   // Real full run (6 Dec): app-store mirrors are not SIXT
   {
@@ -133,6 +132,18 @@ async function runWeek(answers, history) {
     const picked = await run('serp/pick_keywords.js', 'Pick keywords', sheet.map(json => ({ json })));
     assert.deepStrictEqual(picked.map(p => p.json.keyword), ['Mietwagen München']);
     assert.strictEqual(picked[0].json.body[0].resolve_goto_urls, false);
+  }
+  // Spot check (6 Dec): one directory filling the top 10 is a misread page, not a ranking
+  {
+    const gelbe = { status_code: 20000, tasks: [{ status_code: 20000, cost: 0.002, result: [{ items: [org(1, 'www.sixt.es'),
+      ...[2, 3, 4, 5, 6].map(i => org(i, 'www.gelbeseiten.de'))] }] }] };
+    const fine = page(20000, [org(1, 'www.europcar.at'), org(5, 'www.sixt.de')]);
+    const w6 = await runWeek([fine, gelbe], []);
+    assert.strictEqual(w6.cmp.results[1].suspicious, 'gelbeseiten.de 5 times in the top 10');
+    assert.ok(w6.summary.message.includes('1</b> keywords not counted'));
+    assert.ok(w6.summary.message.includes('2 keywords (+1 not counted)') === false && w6.summary.message.includes('1 keywords (+1 not counted)'));
+    assert.strictEqual(w6.summary.visibility.find(b => b.brand === 'SIXT').top10, 1, 'the misread page is not counted');
+    assert.strictEqual(w6.picked[0].body[0].resolve_goto_urls, false, 'breadcrumbs by default');
   }
   console.log(w2.summary.message);
   console.log('\n' + w2.summary.report);

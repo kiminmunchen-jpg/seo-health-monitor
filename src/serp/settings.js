@@ -12,7 +12,9 @@ const settings = {
   // For spot checks: only these keywords (as in the sheet), e.g. ['sixt kundenservice', 'mietwagen münchen']. Empty = all.
   onlyKeywords: [],
   // Ask DataForSEO to turn Google's google.com/goto links into real URLs. With false, the site is read from the breadcrumb.
-  resolveGotoUrls: true,
+  // Off by default: in a spot check on 6 Dec 2026 the resolved results missed sixt.de for "sixt kundenservice",
+  // the breadcrumb version had it at #1, as a manual Google search did.
+  resolveGotoUrls: false,
   ourBrand: 'SIXT',
   brands: [
     { brand: 'SIXT', kind: 'rental', domain: '(^|\\.)sixt\\.' },

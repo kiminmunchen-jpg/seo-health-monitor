@@ -8,7 +8,10 @@ const CTR = { 1: 0.28, 2: 0.15, 3: 0.10, 4: 0.07, 5: 0.05, 6: 0.04, 7: 0.03, 8: 
 const MAX_LINES = 8;
 const settings = $('Settings').first().json;
 const us = settings.ourBrand;
-const { results, failed, cost, skipped, changes, previousRun } = $('Compare with last run').first().json;
+const { results: all, failed, cost, skipped, changes, previousRun } = $('Compare with last run').first().json;
+// Keywords whose results page failed the data check are reported, not counted
+const doubtful = all.filter(r => r.suspicious);
+const results = all.filter(r => !r.suspicious);
 
 // DataForSEO errors arrive as a long JSON string: keep only its status_message
 // (it may be escaped once more: \"status_message\":\"...\")
@@ -48,7 +51,8 @@ const report = [
   `AI OVERVIEW on ${ai.length} of ${n} keywords; ${us} cited in ${aiCited.length}`,
   `GOOGLE RANKS ANOTHER ${us} PAGE THAN SUGGESTED: ${wrongPage.map(r => `${r.keyword} → ${r.ourUrl}`).join('; ') || '–'}`,
   ...(failed.length ? ['', `FAILED (${failed.length}): ${failed.slice(0, 5).map(f => `${f.keyword}: ${f.reason}`).join('; ')}`] : []),
-  '', 'PER KEYWORD (for checking)', ...results.map(r => `  ${r.keyword}: ${r.organicCount} organic [${r.topDomains}] · features: ${r.features}` +
+  ...(doubtful.length ? ['', `DATA CHECK FAILED (${doubtful.length}, not counted): ${doubtful.map(r => `${r.keyword} (${r.suspicious})`).join('; ')}`] : []),
+  '', 'PER KEYWORD (for checking)', ...all.map(r => `  ${r.keyword}: ${r.organicCount} organic [${r.topDomains}] · features: ${r.features}` +
     (r.checkUrl ? `\n    as fetched: ${r.checkUrl}` : '')),
   `Cost: $${cost} (DataForSEO)${skipped ? `; ${skipped} keywords over the limit were skipped` : ''}`,
 ].join('\n');
@@ -65,7 +69,7 @@ const bullets = (list, icon) => [...list.slice(0, MAX_LINES).map(c => `${icon} $
 const table = ['Brand         Share  Top3 Top10',
   ...brands.slice(0, 8).map(b => `${b.brand.slice(0, 13).padEnd(13)} ${(b.visibility.toFixed(1) + '%').padStart(6)} ${String(b.top3).padStart(4)} ${String(b.top10).padStart(5)}`)];
 const message = [
-  `🔎 <b>SERP watch</b> · ${esc(settings.locationName)} · ${n} keywords`,
+  `🔎 <b>SERP watch</b> · ${esc(settings.locationName)} · ${n} keywords${doubtful.length ? ` (+${doubtful.length} not counted)` : ''}`,
   `<i>${esc(today)} · Google top 10 via DataForSEO · cost $${cost}</i>`,
   '', '<b>Changes</b>',
   ...(!previousRun ? ['First run: this week is the baseline. Changes are reported from the next run.']
@@ -74,6 +78,7 @@ const message = [
   `${us} not in the top 10 for <b>${missing.length}</b> of ${n}${missing.length ? ': ' + esc(missing.slice(0, 5).join(', ')) + (missing.length > 5 ? ', …' : '') : ''}`,
   `AI Overview on <b>${ai.length}</b> keywords · ${us} cited in <b>${aiCited.length}</b>`,
   ...(wrongPage.length ? [`Google ranks a different ${us} page than suggested for <b>${wrongPage.length}</b> keywords`] : []),
+  ...(doubtful.length ? [`⚠️ <b>${doubtful.length}</b> keywords not counted: their results page looks misread (${esc(doubtful.slice(0, 3).map(r => r.keyword).join(', '))}${doubtful.length > 3 ? ', …' : ''})`] : []),
   ...(unresolved ? [`<i>${unresolved} results came as Google redirect links: site taken from the breadcrumb, page URL unknown</i>`] : []),
   ...(noOrganic.length ? ['', `⚠️ ${noOrganic.length} results pages had no organic results – positions for those keywords are unknown, not "not ranking"`] : []),
   ...(failed.length ? ['', `⚠️ ${failed.length} keywords failed: ${esc(shortReason(failed[0].reason))}`] : []),

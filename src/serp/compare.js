@@ -16,7 +16,7 @@ const changes = [];
 if (lastRun) {
   for (const r of results) {
     const prev = previous[r.normalised];
-    if (!prev) continue;
+    if (!prev || r.suspicious) continue;
     const before = Number(prev.sixt_position) || 0;
     const now = r.ourPosition;
     const was = before || 11; // "not in top 10" counts as 11 for the arithmetic
