@@ -43,7 +43,7 @@ async function runWeek(answers, history) {
   ];
   const w1 = await runWeek(week1, []);
   assert.deepStrictEqual(w1.picked.map(p => p.keyword), ['Mietwagen München', 'transporter mieten', 'mietwagen mallorca'], 'one market, no duplicates, no empty rows');
-  assert.deepStrictEqual(w1.picked[0].body, [{ keyword: 'mietwagen münchen', location_name: 'Germany', language_name: 'German', device: 'desktop', depth: 10 }]);
+  assert.deepStrictEqual(w1.picked[0].body, [{ keyword: 'mietwagen münchen', location_name: 'Germany', language_name: 'German', device: 'desktop', depth: 10, resolve_goto_urls: true }]);
 
   const [munich, van] = w1.cmp.results;
   assert.strictEqual(munich.ourPosition, 1, 'best of sixt.de #1 and sixt.com #4');
@@ -101,6 +101,21 @@ async function runWeek(answers, history) {
     assert.ok(w3.summary.message.includes('SIXT not in the top 10 for <b>0</b>'), 'an empty page is not "not ranking"');
     assert.ok(w3.summary.message.includes('failed: Please verify your account before using the API.'), 'short error text');
     assert.ok(w3.summary.report.includes('features: ai_overview:1, organic:2'));
+  }
+  // Real second run (6 Dec): every organic result was a google.com/goto redirect with domain "google.com"
+  {
+    const goto = (rank, site, path) => ({ type: 'organic', rank_group: rank, domain: 'google.com', url: `https://google.com/goto?url=CAES${rank}xyz`,
+      breadcrumb: `https://${site} › ${path}` });
+    const page4 = { status_code: 20000, tasks: [{ status_code: 20000, cost: 0.002, result: [{ items: [
+      goto(1, 'www.check24.de', 'mietwagen'), goto(2, 'www.sixt.de', 'mietwagen › deutschland › muenchen'),
+      { type: 'organic', rank_group: 3, domain: 'www.europcar.de', url: 'https://www.europcar.de/de-de/stations/germany/munich' }] }] }] };
+    const w4 = await runWeek([page4], []);
+    const r = w4.cmp.results[0];
+    assert.deepStrictEqual(r.positions, { Check24: 1, SIXT: 2, Europcar: 3 }, 'site from the breadcrumb when Google hides the URL');
+    assert.strictEqual(r.ourUrl, '', 'the real URL is unknown, not google.com/goto');
+    assert.strictEqual(r.matchesSuggestion, '', 'no yes/no without the real URL');
+    assert.ok(w4.summary.message.includes('2 results came as Google redirect links'));
+    assert.strictEqual(w4.picked[0].body[0].resolve_goto_urls, true);
   }
   console.log(w2.summary.message);
   console.log('\n' + w2.summary.report);

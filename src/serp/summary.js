@@ -35,6 +35,7 @@ const aiCited = ai.filter(r => r.oursCited);
 const wrongPage = results.filter(r => r.matchesSuggestion === 'no');
 // A results page without organic results means the data isn't what we expect: say so instead of reporting "not ranking"
 const noOrganic = results.filter(r => r.organicCount === 0);
+const unresolved = results.reduce((s, r) => s + (r.unresolved || 0), 0);
 
 // ---------- Plain report (n8n) ----------
 const report = [
@@ -72,6 +73,7 @@ const message = [
   `${us} not in the top 10 for <b>${missing.length}</b> of ${n}${missing.length ? ': ' + esc(missing.slice(0, 5).join(', ')) + (missing.length > 5 ? ', …' : '') : ''}`,
   `AI Overview on <b>${ai.length}</b> keywords · ${us} cited in <b>${aiCited.length}</b>`,
   ...(wrongPage.length ? [`Google ranks a different ${us} page than suggested for <b>${wrongPage.length}</b> keywords`] : []),
+  ...(unresolved ? [`<i>${unresolved} results came as Google redirect links: site taken from the breadcrumb, page URL unknown</i>`] : []),
   ...(noOrganic.length ? ['', `⚠️ ${noOrganic.length} results pages had no organic results – positions for those keywords are unknown, not "not ranking"`] : []),
   ...(failed.length ? ['', `⚠️ ${failed.length} keywords failed: ${esc(shortReason(failed[0].reason))}`] : []),
   '', '<i>Per keyword: SEO Overview sheet → Keywords tab</i>',

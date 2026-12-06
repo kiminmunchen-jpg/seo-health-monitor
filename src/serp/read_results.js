@@ -7,6 +7,15 @@ const responses = $input.all().map(item => item.json);
 
 const matchers = settings.brands.map(b => ({ ...b, re: new RegExp(b.domain, 'i') }));
 const brandOf = domain => (matchers.find(m => m.re.test(String(domain || ''))) || {}).brand || null;
+// Since late 2026 Google links organic results through google.com/goto redirects. DataForSEO resolves most of them
+// (resolve_goto_urls), but not always: then "domain" is google.com and the real site is only in the breadcrumb
+// ("https://www.sixt.de › mietwagen › ..."). Use that, and treat the URL as unknown.
+const isGoto = o => /google\.[a-z.]+\/goto/i.test(String(o.url || '')) || /^(www\.)?google\.[a-z.]+$/i.test(String(o.domain || ''));
+const fromBreadcrumb = b => (String(b || '').match(/^\s*(?:https?:\/\/)?([a-z0-9.-]+\.[a-z]{2,})/i) || [])[1] || '';
+function siteOf(o) {
+  if (!isGoto(o)) return { domain: o.domain || String(o.url || '').replace(/^https?:\/\//i, '').split('/')[0], url: o.url || '', resolved: true };
+  return { domain: fromBreadcrumb(o.breadcrumb) || o.website_name || o.domain || '', url: '', resolved: false };
+}
 const clean = url => String(url || '').replace(/^https?:\/\//i, '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
 
 // Every cited source inside an AI Overview, wherever it sits (references of its elements)
@@ -33,7 +42,7 @@ asked.forEach((a, i) => {
   const items = (task.result || [])[0]?.items || [];
   // Organic results in page order. The position is DataForSEO's rank_group; if that is missing, the order on the page.
   const organic = items.filter(x => x.type === 'organic')
-    .map((o, i) => ({ ...o, pos: Number(o.rank_group) || i + 1, domain: o.domain || String(o.url || '').replace(/^https?:\/\//i, '').split('/')[0] }))
+    .map((o, i) => ({ ...o, pos: Number(o.rank_group) || i + 1, ...siteOf(o) }))
     .sort((x, y) => x.pos - y.pos);
   // Best organic position per brand
   const best = {};
@@ -65,7 +74,9 @@ asked.forEach((a, i) => {
     oursCited: citedBrands.includes(settings.ourBrand),
     citedBrands,
     // Does Google rank the page the keyword workflow suggested?
-    matchesSuggestion: ours && a.suggestedPage ? (clean(ours.url) === clean(a.suggestedPage) ? 'yes' : 'no') : '',
+    // Only when the real URL is known (an unresolved goto link hides it)
+    matchesSuggestion: ours && ours.url && a.suggestedPage ? (clean(ours.url) === clean(a.suggestedPage) ? 'yes' : 'no') : '',
+    unresolved: organic.filter(o => !o.resolved).length,
     organicCount: organic.length,
     features: Object.entries(types).map(([t, c]) => `${t}:${c}`).join(', '),
     topDomains: organic.slice(0, 10).map(o => `${o.pos}. ${String(o.domain).replace(/^www\./, '')}`).join(' | '),
