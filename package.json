@@ -4,7 +4,7 @@
   "private": true,
   "description": "n8n workflow that checks a website for SEO regressions and reports what changed since the last run",
   "scripts": {
-    "test": "node tests/test_workflow.js && node tests/test_demo_site.js && node tests/test_redirects.js && node tests/test_keywords.js && node tests/test_watchdog.js && node tests/test_competitors.js",
+    "test": "node tests/test_workflow.js && node tests/test_demo_site.js && node tests/test_redirects.js && node tests/test_keywords.js && node tests/test_watchdog.js && node tests/test_competitors.js && node tests/test_serp.js",
     "build": "python3 build_workflow.py && python3 build_team_workflows.py"
   },
   "license": "MIT"

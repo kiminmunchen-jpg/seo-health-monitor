@@ -1,0 +1,94 @@
+// Usage: node tests/test_serp.js
+const assert = require('assert');
+const { createRunner } = require('./harness');
+
+// A DataForSEO Live answer, shaped like the documented response: tasks[0].result[0].items[]
+const page = (status, items) => ({ status_code: 20000, cost: 0.002, tasks: [{ status_code: status, status_message: status === 20000 ? 'Ok.' : 'Authentication failed', cost: 0.002,
+  result: status === 20000 ? [{ keyword: 'x', items }] : null }] });
+const org = (rank, domain, url) => ({ type: 'organic', rank_group: rank, domain, url: url || `https://${domain}/` });
+const paid = domain => ({ type: 'paid', rank_group: 1, domain });
+const aiOverview = domains => ({ type: 'ai_overview', items: [{ type: 'ai_overview_element', references: domains.map(d => ({ type: 'ai_overview_reference', domain: d, url: `https://${d}/x` })) }] });
+
+const sheet = [
+  { Keyword: 'Mietwagen München', Market: 'Germany (German)', Cluster: 'mietwagen münchen', 'Suggested page': 'https://www.sixt.de/mietwagen/deutschland/muenchen/' },
+  { Keyword: 'transporter mieten', Market: '', Cluster: 'transporter mieten', 'Suggested page': 'https://www.sixt.de/lkw/' },
+  { Keyword: 'mietwagen mallorca', Market: 'Germany (German)', Cluster: '', 'Suggested page': '' },
+  { Keyword: 'car hire london', Market: 'United Kingdom (English)' },       // other market: skipped
+  { Keyword: 'mietwagen münchen', Market: 'Germany (German)' },             // duplicate: skipped
+  { Keyword: '', Market: 'Germany (German)' },
+];
+
+async function runWeek(answers, history) {
+  const { run, outputs } = createRunner();
+  await run('serp/settings.js', 'Settings', [{ json: {} }]);
+  const picked = await run('serp/pick_keywords.js', 'Pick keywords', sheet.map(json => ({ json })));
+  await run('serp/read_results.js', 'Read results', answers.map(json => ({ json })));
+  outputs['Load history'] = history.length ? history.map(json => ({ json })) : [{ json: {} }];
+  const cmp = await run('serp/compare.js', 'Compare with last run', [{ json: {} }]);
+  const rows = (await run('serp/prepare_rows.js', 'Prepare rows', cmp)).map(r => r.json);
+  const sheetRows = (await run('serp/rows_for_sheet.js', 'Rows for the sheet', cmp)).map(r => r.json);
+  const summary = (await run('serp/summary.js', 'Summary', cmp))[0].json;
+  return { picked: picked.map(p => p.json), cmp: cmp[0].json, rows, sheetRows, summary };
+}
+
+(async () => {
+  // ---------- Week 1 ----------
+  const week1 = [
+    page(20000, [paid('www.sixt.de'), paid('www.check24.de'),
+      aiOverview(['www.sixt.de', 'www.adac.de']),
+      org(1, 'www.sixt.de', 'https://www.sixt.de/mietwagen/deutschland/muenchen/'), org(2, 'www.europcar.de'), org(3, 'www.check24.de'),
+      org(4, 'www.sixt.com'), org(5, 'www.hertz.de')]),
+    page(20000, [org(1, 'www.europcar.de'), org(2, 'www.sixt.de', 'https://www.sixt.de/lkw-mieten'), org(3, 'www.mysixtblog.de')]),
+    page(40100, []),
+  ];
+  const w1 = await runWeek(week1, []);
+  assert.deepStrictEqual(w1.picked.map(p => p.keyword), ['Mietwagen München', 'transporter mieten', 'mietwagen mallorca'], 'one market, no duplicates, no empty rows');
+  assert.deepStrictEqual(w1.picked[0].body, [{ keyword: 'mietwagen münchen', location_name: 'Germany', language_name: 'German', device: 'desktop', depth: 10 }]);
+
+  const [munich, van] = w1.cmp.results;
+  assert.strictEqual(munich.ourPosition, 1, 'best of sixt.de #1 and sixt.com #4');
+  assert.strictEqual(munich.rivalBrand, 'Europcar');
+  assert.deepStrictEqual(munich.ads, ['SIXT', 'Check24']);
+  assert.strictEqual(munich.aiOverview, true);
+  assert.strictEqual(munich.oursCited, true);
+  assert.strictEqual(munich.matchesSuggestion, 'yes');
+  assert.strictEqual(van.ourPosition, 2);
+  assert.strictEqual(van.positions.SIXT, 2, '"mysixtblog.de" is not SIXT');
+  assert.strictEqual(van.matchesSuggestion, 'no', 'Google ranks /lkw-mieten, the sheet suggested /lkw/');
+  assert.deepStrictEqual(w1.cmp.failed, [{ keyword: 'mietwagen mallorca', reason: 'Authentication failed' }]);
+  assert.strictEqual(w1.cmp.cost, 0.006);
+
+  assert.deepStrictEqual(Object.keys(w1.rows[0]), ['run_id', 'keyword', 'cluster', 'sixt_position', 'sixt_url', 'best_competitor',
+    'competitor_position', 'top3', 'ads_by', 'ai_overview', 'sixt_in_ai_overview', 'ranking_page_matches']);
+  assert.strictEqual(w1.sheetRows[0].Keyword, 'Mietwagen München', 'sheet spelling kept, to update the right row');
+  assert.strictEqual(w1.sheetRows[0]['AI Overview'], 'yes, SIXT cited');
+  assert.strictEqual(w1.sheetRows[1]['Best competitor'], 'Europcar #1');
+  const vis = Object.fromEntries(w1.summary.visibility.map(b => [b.brand, b.visibility]));
+  assert.ok(vis.Europcar > 0 && vis.SIXT > vis.Hertz, 'visibility from positions');
+  assert.ok(w1.summary.message.includes('First run'));
+  assert.ok(w1.summary.message.includes('⚠️ 1 keywords failed: Authentication failed'));
+  assert.ok(w1.summary.message.includes('different SIXT page than suggested for <b>1</b>'));
+  assert.strictEqual(w1.summary.notify, true);
+
+  // ---------- Week 2: SIXT drops for Munich, Europcar overtakes, AI citation lost ----------
+  const history = w1.rows.map(r => ({ ...r, run_id: '2026-12-07T06:30:00.000Z' }));
+  const week2 = [
+    page(20000, [aiOverview(['www.adac.de']), org(1, 'www.europcar.de'), org(2, 'www.check24.de'), org(3, 'www.hertz.de'), org(5, 'www.sixt.de')]),
+    page(20000, [org(1, 'www.sixt.de'), org(2, 'www.europcar.de')]),
+    page(20000, [org(1, 'www.sixt.de')]),
+  ];
+  const w2 = await runWeek(week2, history);
+  const msgs = w2.cmp.changes.map(c => c.message);
+  assert.deepStrictEqual(msgs, [
+    'SIXT #1 → #5 for "Mietwagen München"',
+    'Europcar (#1) now ranks above SIXT (#5) for "Mietwagen München"',
+    'SIXT no longer cited in the AI Overview for "Mietwagen München"',
+  ]);
+  assert.ok(w2.summary.message.includes('🔴 SIXT #1 → #5'));
+  assert.ok(w2.summary.message.includes('🟠 SIXT no longer cited'));
+  assert.ok(w2.summary.visibility.reduce((s, b) => s + b.visibility, 0) <= 100, 'shares add up to at most 100%');
+  assert.ok(!w2.summary.message.includes('failed'));
+  console.log(w2.summary.message);
+  console.log('\n' + w2.summary.report);
+  console.log('\nSERP watch: all tests passed.');
+})().catch(e => { console.error(e); process.exit(1); });

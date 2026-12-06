@@ -1,0 +1,66 @@
+// Read results — turns each Google results page from DataForSEO into a few facts per keyword:
+// SIXT's organic position and URL, the best competitor, the top 3 domains, who has ads on the page,
+// and whether there is an AI Overview and whether SIXT is cited in it.
+const settings = $('Settings').first().json;
+const asked = $('Pick keywords').all().map(item => item.json);
+const responses = $input.all().map(item => item.json);
+
+const matchers = settings.brands.map(b => ({ ...b, re: new RegExp(b.domain, 'i') }));
+const brandOf = domain => (matchers.find(m => m.re.test(String(domain || ''))) || {}).brand || null;
+const clean = url => String(url || '').replace(/^https?:\/\//i, '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
+
+// Every cited source inside an AI Overview, wherever it sits (references of its elements)
+function citedDomains(node, found = new Set()) {
+  if (Array.isArray(node)) node.forEach(n => citedDomains(n, found));
+  else if (node && typeof node === 'object') {
+    if (node.type === 'ai_overview_reference' && node.domain) found.add(String(node.domain).toLowerCase());
+    for (const v of Object.values(node)) if (v && typeof v === 'object') citedDomains(v, found);
+  }
+  return found;
+}
+
+const results = [];
+const failed = [];
+let cost = 0;
+asked.forEach((a, i) => {
+  const resp = responses[i] || {};
+  const task = (resp.tasks || [])[0];
+  cost += Number(task?.cost ?? resp.cost ?? 0) || 0;
+  if (!task || task.status_code !== 20000) {
+    failed.push({ keyword: a.keyword, reason: task?.status_message || resp.status_message || resp.error?.message || resp.message || 'no answer' });
+    return;
+  }
+  const items = (task.result || [])[0]?.items || [];
+  const organic = items.filter(x => x.type === 'organic').sort((x, y) => (x.rank_group || 99) - (y.rank_group || 99));
+  // Best organic position per brand
+  const best = {};
+  for (const o of organic) {
+    const b = brandOf(o.domain);
+    if (b && !best[b]) best[b] = { position: o.rank_group, url: o.url };
+  }
+  const ours = best[settings.ourBrand] || null;
+  const rivals = Object.entries(best).filter(([b]) => b !== settings.ourBrand).sort((x, y) => x[1].position - y[1].position);
+  const ads = [...new Set(items.filter(x => x.type === 'paid').map(x => brandOf(x.domain) || String(x.domain || '').replace(/^www\./, '')))];
+  const ai = items.find(x => x.type === 'ai_overview');
+  const cited = ai ? [...citedDomains(ai)] : [];
+  const citedBrands = [...new Set(cited.map(brandOf).filter(Boolean))];
+  results.push({
+    keyword: a.keyword,
+    normalised: a.normalised,
+    cluster: a.cluster,
+    ourPosition: ours ? ours.position : 0,           // 0 = not in the top 10
+    ourUrl: ours ? ours.url : '',
+    rivalBrand: rivals.length ? rivals[0][0] : '',
+    rivalPosition: rivals.length ? rivals[0][1].position : 0,
+    positions: Object.fromEntries(Object.entries(best).map(([b, v]) => [b, v.position])),
+    top3: organic.slice(0, 3).map(o => String(o.domain || '').replace(/^www\./, '')),
+    ads,
+    aiOverview: !!ai,
+    oursCited: citedBrands.includes(settings.ourBrand),
+    citedBrands,
+    // Does Google rank the page the keyword workflow suggested?
+    matchesSuggestion: ours && a.suggestedPage ? (clean(ours.url) === clean(a.suggestedPage) ? 'yes' : 'no') : '',
+  });
+});
+
+return [{ json: { results, failed, cost: Math.round(cost * 10000) / 10000, skipped: asked[0]?.skipped || 0 } }];

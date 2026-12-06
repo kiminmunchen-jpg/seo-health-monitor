@@ -1,4 +1,4 @@
-"""Builds the four SEO team workflows from the Code-node scripts in src/.
+"""Builds the five SEO team workflows from the Code-node scripts in src/.
 
     python3 build_team_workflows.py          -> workflows/<name>.json (no credentials, for GitHub)
     python3 build_team_workflows.py local    -> workflows/local/<name>.json (your credentials, not committed)
@@ -96,6 +96,15 @@ class Flow:
         node = {"name": name, "type": "n8n-nodes-base.googleSheets", "typeVersion": 4.5, "parameters": params}
         if self.local.get("googleApi"):
             node["credentials"] = {"googleApi": self.local["googleApi"]}
+        return self.add(node, x, y)
+
+    def http_basic(self, name, method, url, body_expr, x, y, cred_key):
+        node = {"name": name, "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "onError": "continueRegularOutput",
+                "parameters": {"method": method, "url": url, "authentication": "genericCredentialType",
+                               "genericAuthType": "httpBasicAuth", "sendBody": True, "specifyBody": "json", "jsonBody": body_expr,
+                               "options": {"batching": {"batch": {"batchSize": 5, "batchInterval": 1000}}}}}
+        if self.local.get(cred_key):
+            node["credentials"] = {"httpBasicAuth": self.local[cred_key]}
         return self.add(node, x, y)
 
     def telegram(self, name, text_expr, x, y, html=False):
@@ -267,8 +276,42 @@ def competitor_ads(local):
     return f
 
 
+def serp_watch(local):
+    f = Flow("SEO – SERP watch (rankings vs competitors)", local)
+    f.note("## SERP watch: who ranks where\nEvery Monday: Google's top 10 for the keywords in the *Keywords* sheet (one market, "
+           "max 40 keywords), via DataForSEO Live (about $0.002 per keyword). Tracks SIXT's position against rental competitors "
+           "and aggregators, ads on the page and AI Overview citations. Rules decide what counts as a change: "
+           "SIXT down 3+ positions, a competitor moving ahead, a lost AI Overview citation.\n\n"
+           "**After import:** choose your *DataForSEO* Basic Auth credential in *Google top 10 (DataForSEO)*, and the data table "
+           "*serp_positions* in *Load history* and *Save results*. Market, brands and the keyword limit are in *Settings*.",
+           0, -380, 1300, 280)
+    manual = f.manual(0, 0, "Run now")
+    weekly = f.schedule("Every Monday at 07:30", {"field": "weeks", "triggerAtDay": [1], "triggerAtHour": 7, "triggerAtMinute": 30}, 0, 200)
+    settings = f.code("Settings", "serp/settings.js", 220, 100)
+    read = f.sheets("Read keyword sheet", "read", "Keywords", 440, 100)
+    pick = f.code("Pick keywords", "serp/pick_keywords.js", 660, 100)
+    serp = f.http_basic("Google top 10 (DataForSEO)", "POST", "https://api.dataforseo.com/v3/serp/google/organic/live/advanced",
+                        "={{ JSON.stringify($json.body) }}", 880, 100, "dataForSeo")
+    results = f.code("Read results", "serp/read_results.js", 1100, 100)
+    history = f.table("Load history", "get", 1320, 100, alwaysOutputData=True)
+    compare = f.code("Compare with last run", "serp/compare.js", 1540, 100)
+    rows = f.code("Prepare rows", "serp/prepare_rows.js", 1760, -100)
+    save = f.table("Save results", "insert", 1980, -100)
+    sheet_rows = f.code("Rows for the sheet", "serp/rows_for_sheet.js", 1760, 100)
+    write = f.sheets("Write rankings to the sheet", "update", "Keywords", 1980, 100, matching_column="Keyword")
+    summary = f.code("Summary", "serp/summary.js", 1760, 300)
+    send = f.if_true("Send message?", "={{ $json.notify }}", 1980, 300)
+    tg = f.telegram("Telegram summary", "={{ $('Summary').first().json.message }}", 2200, 240, html=True)
+    f.link(manual, settings)
+    f.chain(weekly, settings, read, pick, serp, results, history, compare, rows, save)
+    f.chain(compare, sheet_rows, write)
+    f.chain(compare, summary, send)
+    f.link(send, tg, 0)
+    return f
+
+
 BUILDERS = {"redirect-checker": redirect_checker, "keyword-clustering": keyword_clustering,
-            "market-watchdog": market_watchdog, "competitor-ads": competitor_ads}
+            "market-watchdog": market_watchdog, "competitor-ads": competitor_ads, "serp-watch": serp_watch}
 
 if __name__ == "__main__":
     local_mode = len(sys.argv) > 1 and sys.argv[1] == "local"
