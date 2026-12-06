@@ -13,7 +13,8 @@ return brands.map(b => ({
     image_ads: b.imageAds,
     video_ads: b.videoAds,
     shown_min: b.shownMin,
-    shown_max: b.shownMax,
+    // 0 = no upper bound: some of the brand's ads were shown so often that Google gives only a lower bound
+    shown_max: b.openEnded ? 0 : b.shownMax,
     surfaces: b.surfaces.map(x => `${x.name}:${x.ads}`).join('|'),
   },
 }));

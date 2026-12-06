@@ -34,10 +34,15 @@ const facts = {
   previous_run: previousRun,
   notable_changes: changes.map(c => c.message),
   by_country: Object.fromEntries(countries.map(c => [c, brands.filter(b => b.country === c)
-    .map(b => ({ brand: b.brand, active: b.activeAds, new: b.newAds, shown_range: [b.shownMin, b.shownMax],
+    .map(b => ({ brand: b.brand, active: b.activeAds, new: b.newAds,
+      // With open-ended ads only the lower bound is real; the upper sum would leave those ads out
+      shown_range: b.openEnded ? [b.shownMin, null] : [b.shownMin, b.shownMax],
+      shown: shown(b).replace(/^shown /, ''),
+      open_ended: b.openEnded || 0,
       text: b.textAds, image: b.imageAds, video: b.videoAds,
       surfaces: Object.fromEntries(b.surfaces.map(x => [x.name, x.ads])) }))])),
-  notes: 'shown_range = how often the active ads have been shown so far in that country (Google gives a range, not an exact number). ' +
+  notes: 'shown = the range to quote, already formatted (copy it as it is). shown_range = the same in plain numbers; null = no upper bound. ' +
+    'shown_range = how often the active ads have been shown so far in that country (Google gives a range, not an exact number). ' +
     'An ad can run on several surfaces, so surface counts can add up to more than the active ads.',
 };
 

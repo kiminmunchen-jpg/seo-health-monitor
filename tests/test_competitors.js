@@ -118,6 +118,15 @@ const per = (advertiser, country, format, surface, active, min, max) =>
     // Rounded numbers are fine when the line says so
     const ok = (await run('competitors/check_summary.js', 'Check AI summary', [{ json: { output: 'SIXT ran about 3,300 ads in Germany, shown at least 48M times.' } }]))[0].json;
     assert.deepStrictEqual(ok.removed, []);
+    // Second real run (6 Dec): a reversed range and every surface listed for every brand
+    const second = (await run('competitors/check_summary.js', 'Check AI summary', [{ json: { output: [
+      'SIXT is most active in DE with 3342 ads shown between 104772000 and 48029000 times.',
+      'Europcar maintains 3310 active ads in DE, mostly on Search and Maps.',
+      'SIXT runs 3,342 ads in Germany, mostly on Search and YouTube.',
+      'SIXT in DE: new ads down from 40 to 12.',
+    ].join('\n') } }]))[0].json;
+    assert.deepStrictEqual(second.removed.map(r => r.why), ['range is the wrong way round', 'Europcar has no ads on Maps']);
+    assert.ok(second.output.startsWith('SIXT runs 3,342 ads'));
     const empty = (await run('competitors/check_summary.js', 'Check AI summary', [{ json: { output: 'All brands grew by 9,999 ads.' } }]))[0].json;
     assert.strictEqual(empty.output, '', 'nothing left: no AI section in the message');
   }
