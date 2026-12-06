@@ -83,5 +83,43 @@ const per = (advertiser, country, format, surface, active, min, max) =>
   assert.ok(w2.summary.prompt.includes('"shown_range"'));
   assert.strictEqual(w2.summary.notify, true);
   console.log('\n' + w2.summary.report);
+
+  // ---------- The AI text is checked against the facts ----------
+  {
+    const { run, outputs } = createRunner();
+    // Facts shaped like the real first run (6 Dec): no previous run
+    const facts = { period_days: 7, previous_run: null, notable_changes: [], by_country: {
+      DE: [
+        { brand: 'Avis Budget', active: 4988, new: 12, shown_range: [29671000, 39186000], text: 4100, image: 800, video: 88, surfaces: { Search: 4500, YouTube: 300 } },
+        { brand: 'SIXT', active: 3342, new: 40, shown_range: [48029000, 104772000], text: 3000, image: 300, video: 42, surfaces: { Search: 3100, YouTube: 200, Maps: 20 } },
+        { brand: 'Europcar', active: 3310, new: 10, shown_range: [20000000, 30000000], text: 3000, image: 300, video: 10, surfaces: { Search: 3200 } },
+      ],
+      FR: [{ brand: 'Hertz', active: 1444, new: 5, shown_range: [109815000, 164055000], text: 200, image: 1200, video: 44, surfaces: { Search: 1000, YouTube: 400 } }],
+    } };
+    outputs['Summary'] = [{ json: { facts } }];
+    const aiText = [
+      'The market was stable with no notable changes since the last run.',
+      'Avis Budget is most active in Germany with 4,988 ads, shown between 29,671,000 and 39,186,000 times, primarily using text.',
+      'SIXT and Europcar are most active in Germany with over 3,300 ads each, shown between 48,029,000 and 104,772,000 times, also favoring text.',
+      'Hertz is most active in France with 1,444 ads, shown between 109,815,000 and 164,055,000 times, with a focus on image formats.',
+      'Hertz ran 2,000 video ads in France.',
+      'All competitors are running ads across Search, YouTube, Shopping, Maps, and Google Play surfaces.',
+    ].join('\n');
+    const checked = (await run('competitors/check_summary.js', 'Check AI summary', [{ json: { output: aiText } }]))[0].json;
+    assert.deepStrictEqual(checked.removed.map(r => r.why), [
+      'first run: nothing to compare with yet',
+      'figures for two or more brands in one line',
+      'number not in the data (2,000)',
+      'not every brand runs ads on YouTube, Shopping, Maps, Google Play',
+    ]);
+    assert.ok(checked.output.startsWith('Avis Budget is most active'));
+    assert.ok(checked.output.includes('Hertz is most active in France'));
+    assert.ok(checked.output.endsWith('(4 AI lines removed by the fact check)'));
+    // Rounded numbers are fine when the line says so
+    const ok = (await run('competitors/check_summary.js', 'Check AI summary', [{ json: { output: 'SIXT ran about 3,300 ads in Germany, shown at least 48M times.' } }]))[0].json;
+    assert.deepStrictEqual(ok.removed, []);
+    const empty = (await run('competitors/check_summary.js', 'Check AI summary', [{ json: { output: 'All brands grew by 9,999 ads.' } }]))[0].json;
+    assert.strictEqual(empty.output, '', 'nothing left: no AI section in the message');
+  }
   console.log('\nCompetitor ads: all tests passed.');
 })().catch(e => { console.error(e); process.exit(1); });

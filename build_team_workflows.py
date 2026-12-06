@@ -253,13 +253,14 @@ def competitor_ads(local):
     summary = f.code("Summary", "competitors/summary.js", 1980, 100)
     analyst = f.agent("Analyst", "={{ $json.prompt }}", "competitors/ai_instructions.md", 2200, 100)
     model = f.gemini("Google Gemini Chat Model", 2160, 320)
-    send = f.if_true("Send message?", "={{ $('Summary').first().json.notify }}", 2460, 100)
+    check = f.code("Check AI summary", "competitors/check_summary.js", 2440, 100)
+    send = f.if_true("Send message?", "={{ $('Summary').first().json.notify }}", 2660, 100)
     tg = f.telegram("Telegram summary", (
         "={{ ($('Summary').first().json.headline + '\\n\\n' + $('Summary').first().json.changeText + "
         "($json.output ? '\\n\\n🧠 Summary (AI – check before acting)\\n' + $json.output : '') + "
-        "'\\n\\nFull table: n8n → SEO – Competitor ad monitor → Summary').slice(0, 4000) }}"), 2680, 20)
+        "'\\n\\nFull table: n8n → SEO – Competitor ad monitor → Summary').slice(0, 4000) }}"), 2880, 20)
     f.link(manual, settings)
-    f.chain(sched, settings, history, query, bigquery, group, compare, rows, save, summary, analyst, send)
+    f.chain(sched, settings, history, query, bigquery, group, compare, rows, save, summary, analyst, check, send)
     f.link(send, tg, 0)
     f.link(model, analyst, 0, "ai_languageModel")
     return f

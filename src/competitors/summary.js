@@ -47,5 +47,6 @@ return [{ json: {
   report,
   headline: `📊 Competitor ads, last ${settings.lookbackDays} days: ${changes.length} notable ${changes.length === 1 ? 'change' : 'changes'}`,
   changeText: changeLines.join('\n'),
+  facts, // the next node checks the AI's text against these
   prompt: 'Write the weekly competitor ad summary from these facts.\n\n' + JSON.stringify(facts, null, 2),
 } }];
