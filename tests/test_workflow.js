@@ -131,6 +131,26 @@ assert.strictEqual(run2.summary.notify, true, 'critical change triggers an alert
 assert.ok(run2.summary.alertText.length < 4096);
 assert.ok(!run2.summary.report.includes('500'), 'example row ignored');
 console.log('\n--- RUN 2 ---\n' + run2.summary.report);
+
+// Investigator input: evidence for the critical change only
+const gathered = run('gather_evidence.js', 'Gather evidence', outputs['Summary']);
+assert.deepStrictEqual(gathered.map(g => g.json.url), [broken], 'only the critical page is investigated');
+const caseFile = run('build_case.js', 'Build case file', [
+  http(200, page('<meta name="robots" content="noindex">' + canon(broken)), { 'x-cache': 'HIT' }),
+])[0].json.prompt;
+const brief = JSON.parse(caseFile.slice(caseFile.indexOf('{')));
+const c = brief.cases[0];
+assert.strictEqual(c.recheck.noindex_in_html, true, 're-check confirms noindex');
+assert.strictEqual(c.template.name, 'example.de/sitemap-b');
+assert.strictEqual(c.template.pages_checked_this_run, 2);
+assert.strictEqual(c.template.with_same_problem, 1, 'only this page of the template');
+assert.strictEqual(c.history[0].noindex, false, 'history shows it was indexable before');
+assert.deepStrictEqual(c.recheck.cache.x_cache, 'HIT');
+console.log('\n--- CASE FILE FOR THE INVESTIGATOR ---\n' + caseFile);
+
+// A quiet run with notifyOn 'always' sends the plain alert without investigating
+outputs['Find changes'] = run1.changes.map(json => ({ json }));
+assert.strictEqual(run('gather_evidence.js', 'Gather evidence', [{ json: {} }])[0].json.investigate, false);
 console.log('\n--- TELEGRAM ALERT ---\n' + run2.summary.alertText);
 
 // ---------- Sitemap URL in Settings skips robots.txt; hreflang check can be switched off ----------

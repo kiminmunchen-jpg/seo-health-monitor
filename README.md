@@ -33,10 +33,15 @@ flowchart LR
     HL --> D[Find changes<br/>vs last run]
     D --> W[(Save results)]
     W --> SU[Summary]
-    SU -->|critical change| TG[Telegram alert]
+    SU -->|critical change| EV[Gather evidence<br/>re-check, scope, history]
+    EV --> AG[Investigator<br/>AI agent, read-only]
+    AG --> TG[Telegram alert<br/>+ diagnosis]
+    SU -->|nothing critical| TG
 ```
 
 **Sampling.** Large sites have millions of URLs, so the monitor checks a set of key pages plus a sample from the sitemap. Child sitemaps are picked evenly across the sitemap index, and pages evenly within each child sitemap, so every template is covered. The sample is deterministic: the same pages every run. A random sample would make yesterday and today incomparable.
+
+**Investigator.** When something critical changes, the workflow first gathers evidence with fixed rules: it re-fetches the page (to rule out a one-off glitch), counts how many pages of the same template show the same problem in this run, and reads the page's history. An AI agent (Gemini, via n8n's AI Agent node) then reasons over that case file and may fetch up to three extra URLs, such as robots.txt, with a read-only tool. It answers in a fixed format: what, confirmed, scope, since, likely cause, next step and owner. The alert says the diagnosis is AI-written. If the model is unavailable, the plain alert is still sent.
 
 **History.** Every run is saved in an n8n Data Table (`seo_checks`). The next run loads the last one and reports only differences, so an alert means something actually changed.
 
@@ -85,7 +90,8 @@ CHANGES
 3. **Import the workflow:** new workflow → ⋯ → Import from file → [`workflows/seo-health-monitor.json`](workflows/seo-health-monitor.json).
 4. **Connect the table:** in *Load history* and *Save results*, choose `seo_checks`.
 5. **Run it:** Execute workflow, then open *Summary* → `report`. Run it twice to see change detection.
-6. **Optional, Telegram alerts:** create a bot with [@BotFather](https://t.me/BotFather), add the token in n8n as a Telegram credential, choose it in *Telegram alert* and replace `YOUR_CHAT_ID`. To find your chat ID, send your bot a message and open `https://api.telegram.org/bot<token>/getUpdates` in your own browser. Activate the workflow for the daily 06:00 run.
+6. **Optional, AI investigator:** get a free Gemini API key at [aistudio.google.com](https://aistudio.google.com), add it in n8n as a *Google Gemini (PaLM) API* credential, and choose it in *Google Gemini Chat Model*. Without it, alerts are sent without a diagnosis.
+7. **Optional, Telegram alerts:** create a bot with [@BotFather](https://t.me/BotFather), add the token in n8n as a Telegram credential, choose it in *Telegram alert* and replace `YOUR_CHAT_ID`. To find your chat ID, send your bot a message and open `https://api.telegram.org/bot<token>/getUpdates` in your own browser. Activate the workflow for the daily 06:00 run.
 
 To monitor your own site, edit the **Settings** node: `robotsUrl` (or `sitemapUrl`), `keyPages`, `sampleSize`, `maxChildSitemaps` and `notifyOn` (`critical`, `changes` or `always`).
 
@@ -96,6 +102,7 @@ To monitor your own site, edit the **Settings** node: `robotsUrl` (or `sitemapUr
 - **Don't follow redirects.** Following them hides exactly what you want to see: a page that started redirecting.
 - **Same sample every run.** Change detection needs comparable runs.
 - **Blocked is not broken.** A 403 or 429 is reported as "blocked or rate-limited", not as a broken page: bot protection on a CDN often blocks unknown clients.
+- **Rules gather the evidence, the agent reasons over it.** The scope and history numbers are computed, not guessed by the model, so the diagnosis rests on measured facts. The agent gets one read-only tool, at most five steps, and instructions to treat page content as data, never as instructions.
 - **Alert on change, not on state.** Known problems are in the daily report; the alert fires only when something critical changes, to avoid alert fatigue.
 
 ## Limitations
@@ -121,7 +128,7 @@ The tests run each Code node outside n8n, chained like the workflow, with `URL` 
 
 - Rendering check (raw vs rendered HTML) with Playwright for JavaScript-heavy templates
 - Join with Google Search Console data, to rank problems by clicks and impressions
-- AI summary of the day's changes for non-technical readers, grounded in the report
+- Evaluation set for the investigator: past incidents with known causes, to measure how often the diagnosis is right
 - BigQuery storage for long-term history and dashboards
 
 ## Credits

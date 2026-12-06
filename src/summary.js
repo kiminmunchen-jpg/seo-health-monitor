@@ -50,6 +50,7 @@ const notify = settings.notifyOn === 'always'
   || criticalChanges > 0;
 
 // Telegram allows 4096 characters, so the alert holds the headline and the changes only
+// (and leaves room for the investigator's diagnosis)
 const alertLines = [
   `${criticalChanges > 0 ? '🚨' : 'ℹ️'} SEO monitor: ${pages.length} pages checked, ${pagesWithProblems} with problems`,
   `Critical changes: ${criticalChanges}`,
@@ -57,7 +58,7 @@ const alertLines = [
   ...changeSection,
 ];
 let alertText = alertLines.join('\n');
-if (alertText.length > 3500) alertText = alertText.slice(0, 3500) + '\n… (see the full report in n8n)';
+if (alertText.length > 2500) alertText = alertText.slice(0, 2500) + '\n… (see the full report in n8n)';
 
 return [{
   json: {
