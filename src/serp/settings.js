@@ -9,6 +9,10 @@ const settings = {
   device: 'desktop',
   // Each keyword costs one Live request ($0.002 at DataForSEO's list price): 40 keywords ≈ $0.08 a run
   maxKeywords: 40,
+  // For spot checks: only these keywords (as in the sheet), e.g. ['sixt kundenservice', 'mietwagen münchen']. Empty = all.
+  onlyKeywords: [],
+  // Ask DataForSEO to turn Google's google.com/goto links into real URLs. With false, the site is read from the breadcrumb.
+  resolveGotoUrls: true,
   ourBrand: 'SIXT',
   brands: [
     { brand: 'SIXT', kind: 'rental', domain: '(^|\\.)sixt\\.' },

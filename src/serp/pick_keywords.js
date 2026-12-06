@@ -6,7 +6,9 @@ const normalise = k => String(k).trim().toLowerCase().replace(/\s+/g, ' ').repla
 const rows = $input.all().map(item => item.json).filter(r => String(r.Keyword || '').trim());
 const seen = new Set();
 const picked = [];
+const only = (settings.onlyKeywords || []).map(normalise);
 for (const r of rows) {
+  if (only.length && !only.includes(normalise(r.Keyword))) continue;
   const market = String(r.Market || '').trim() || settings.market;
   const k = normalise(r.Keyword);
   if (market !== settings.market || seen.has(k)) continue;
@@ -24,6 +26,6 @@ return picked.slice(0, settings.maxKeywords).map(r => ({ json: {
   body: [{ keyword: normalise(r.Keyword), location_name: settings.locationName, language_name: settings.languageName,
            device: settings.device, depth: 10,
            // Google now links organic results through google.com/goto redirects; DataForSEO can resolve them to the real URL
-           resolve_goto_urls: true }],
+           resolve_goto_urls: settings.resolveGotoUrls !== false }],
   skipped: Math.max(0, picked.length - settings.maxKeywords),
 } }));

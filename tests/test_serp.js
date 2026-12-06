@@ -125,6 +125,15 @@ async function runWeek(answers, history) {
     assert.deepStrictEqual(w5.cmp.results[0].positions, { SIXT: 3, Check24: 5 });
     assert.ok(w5.summary.report.includes('as fetched: https://www.google.de/search?q=sixt+app'));
   }
+  // Spot checks: only some keywords, without goto resolution
+  {
+    const { run } = createRunner();
+    const code = require('./harness').expand('serp/settings.js').replace('onlyKeywords: [],', "onlyKeywords: ['mietwagen münchen'],").replace('resolveGotoUrls: true,', 'resolveGotoUrls: false,');
+    await run(null, 'Settings', [{ json: {} }], { code });
+    const picked = await run('serp/pick_keywords.js', 'Pick keywords', sheet.map(json => ({ json })));
+    assert.deepStrictEqual(picked.map(p => p.json.keyword), ['Mietwagen München']);
+    assert.strictEqual(picked[0].json.body[0].resolve_goto_urls, false);
+  }
   console.log(w2.summary.message);
   console.log('\n' + w2.summary.report);
   console.log('\nSERP watch: all tests passed.');
