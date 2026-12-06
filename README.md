@@ -126,4 +126,4 @@ The tests run each Code node outside n8n, chained like the workflow, with `URL` 
 
 ## Credits
 
-Built by Kim Andersson as a portfolio project, with AI pair-programming (Claude). MIT licence.
+Built by Kim Andersson as a portfolio project. MIT licence.
