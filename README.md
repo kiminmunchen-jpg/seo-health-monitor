@@ -113,13 +113,32 @@ To monitor your own site, edit the **Settings** node: `robotsUrl` (or `sitemapUr
 - **The demo site runs on GitHub Pages,** which can't send custom headers or redirects, so the `X-Robots-Tag` and redirect checks are covered by the unit tests instead.
 - **History grows by one row per page per run.** For long-term use, prune old runs or move storage to BigQuery.
 
+## More workflows for an SEO team
+
+Four more workflows in [`workflows/`](workflows/), each in its own file and built from the same kind of tested Code-node scripts in [`src/`](src/):
+
+| Workflow | What it does | Runs | Needs |
+|---|---|---|---|
+| [Redirect checker](workflows/redirect-checker.json) | Paste *old URL → expected URL* pairs into a form. Every hop is followed by hand, so chains, temporary redirects (302/307), loops, wrong targets, error pages and noindex targets show up. PASS, WARN or FAIL per redirect, with the reason. | On demand (form) | Nothing |
+| [Keyword clustering](workflows/keyword-clustering.json) | Paste a keyword list. Gemini groups it and labels each group's search intent; the workflow checks the answer against the input (nothing invented, nothing lost), then finds the best existing page for each group by matching its most distinctive words with the site's URLs. No good match = possible content gap. | On demand (form) | Gemini API key (free tier) |
+| [Market watchdog](workflows/market-watchdog.json) | robots.txt and the first sitemap of every market domain, every morning. Shows the changed robots.txt lines and alerts when Googlebot gets blocked, robots.txt starts failing, or a sitemap breaks or shrinks by half. | Daily | Nothing |
+| [Competitor ad monitor](workflows/competitor-ads.json) | Active and new Google ads per brand, country and format from Google's public [Ads Transparency dataset](https://console.cloud.google.com/marketplace/product/bigquery-public-data/google-ads-transparency-center) in BigQuery (EEA and Turkey). Fixed thresholds decide what is a notable change; Gemini only writes the summary. | Weekly | Google Cloud project (free BigQuery sandbox) |
+
+Data tables to create first (import the CSV, then delete the example row): [`market_watch`](data/market_watch.csv), [`keyword_clusters`](data/keyword_clusters.csv), [`competitor_ads`](data/competitor_ads.csv).
+
+The same principle runs through all of them: **rules decide, AI explains.** Thresholds, matching and validation are plain code with tests; the language model only groups keywords or writes summaries, and its output is checked before it is used.
+
+```
+python3 build_team_workflows.py    # rebuild the four workflow files
+```
+
 ## Development
 
 The Code-node logic lives in [`src/`](src/) as plain JavaScript files; the workflow JSON is generated from them.
 
 ```
-npm test                       # unit tests + a full run against the demo site files
-python3 build_workflow.py      # rebuild workflows/seo-health-monitor.json
+npm test                       # all tests, including a full run against the demo site files
+npm run build                  # rebuild every workflow file
 ```
 
 The tests run each Code node outside n8n, chained like the workflow, with `URL` deliberately undefined to match the n8n sandbox.

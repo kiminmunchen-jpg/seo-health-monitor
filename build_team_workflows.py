@@ -1,0 +1,248 @@
+"""Builds the four SEO team workflows from the Code-node scripts in src/.
+
+    python3 build_team_workflows.py          -> workflows/<name>.json (no credentials, for GitHub)
+    python3 build_team_workflows.py local    -> workflows/local/<name>.json (your credentials, not committed)
+
+Edit the scripts in src/, run the tests (npm test), then rebuild: the JSON files are generated.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).parent
+SRC = ROOT / "src"
+LOCAL_CONFIG = ROOT / "workflows" / "local" / "config.json"
+
+WATCHED_DOMAINS = ["www.sixt.de", "www.sixt.co.uk", "www.sixt.com", "www.sixt.fr", "www.sixt.it",
+                   "www.sixt.es", "www.sixt.nl", "www.sixt.at", "www.sixt.ch"]
+
+NAVY_NOTE = 7  # sticky note colour
+
+
+def script(name, replacements=None):
+    code = (SRC / name).read_text(encoding="utf-8")
+    code = re.sub(r"^// @include (\S+)\s*$", lambda m: (SRC / m.group(1)).read_text(encoding="utf-8"), code, flags=re.M)
+    for old, new in (replacements or {}).items():
+        code = code.replace(old, new)
+    return code
+
+
+class Flow:
+    def __init__(self, name, local):
+        self.name, self.local, self.nodes, self.edges, self.x = name, local, [], [], 0
+
+    def add(self, node, x, y):
+        node.setdefault("id", f"n{len(self.nodes) + 1}")
+        node["position"] = [x, y]
+        self.nodes.append(node)
+        return node["name"]
+
+    def code(self, name, file, x, y, replacements=None, **extra):
+        return self.add({"name": name, "type": "n8n-nodes-base.code", "typeVersion": 2,
+                         "parameters": {"jsCode": script(file, replacements)}, **extra}, x, y)
+
+    def manual(self, x, y, name="Run manually"):
+        return self.add({"name": name, "type": "n8n-nodes-base.manualTrigger", "typeVersion": 1, "parameters": {}}, x, y)
+
+    def schedule(self, name, rule, x, y):
+        return self.add({"name": name, "type": "n8n-nodes-base.scheduleTrigger", "typeVersion": 1.2,
+                         "parameters": {"rule": {"interval": [rule]}}}, x, y)
+
+    def if_true(self, name, expression, x, y):
+        return self.add({"name": name, "type": "n8n-nodes-base.if", "typeVersion": 2.2, "parameters": {
+            "conditions": {"options": {"caseSensitive": True, "leftValue": "", "typeValidation": "loose", "version": 2},
+                           "conditions": [{"id": f"c{len(self.nodes)}", "leftValue": expression, "rightValue": "",
+                                           "operator": {"type": "boolean", "operation": "true", "singleValue": True}}],
+                           "combinator": "and"}, "options": {}}}, x, y)
+
+    def table(self, name, operation, x, y, **extra):
+        params = {"operation": operation, "dataTableId": {"__rl": True, "mode": "list", "value": ""}}
+        if operation == "get":
+            params["returnAll"] = True
+        else:
+            params["columns"] = {"mappingMode": "autoMapInputData", "value": {}, "matchingColumns": [], "schema": []}
+            params["options"] = {}
+        return self.add({"name": name, "type": "n8n-nodes-base.dataTable", "typeVersion": 1, "parameters": params, **extra}, x, y)
+
+    def form_trigger(self, name, title, description, fields, x, y):
+        return self.add({"name": name, "type": "n8n-nodes-base.formTrigger", "typeVersion": 2.2, "parameters": {
+            "formTitle": title, "formDescription": description,
+            "formFields": {"values": fields}, "options": {}}}, x, y)
+
+    def form_end(self, name, title, message, x, y):
+        return self.add({"name": name, "type": "n8n-nodes-base.form", "typeVersion": 1, "parameters": {
+            "operation": "completion", "completionTitle": title, "completionMessage": message, "options": {}}}, x, y)
+
+    def gemini(self, name, x, y):
+        node = {"name": name, "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini", "typeVersion": 1.2,
+                "parameters": {"options": {"temperature": 0.1}}}
+        if self.local.get("googlePalmApi"):
+            node["credentials"] = {"googlePalmApi": self.local["googlePalmApi"]}
+        return self.add(node, x, y)
+
+    def agent(self, name, prompt_expr, instructions_file, x, y):
+        return self.add({"name": name, "type": "@n8n/n8n-nodes-langchain.agent", "typeVersion": 3.1, "onError": "continueRegularOutput",
+                         "parameters": {"promptType": "define", "text": prompt_expr,
+                                        "options": {"systemMessage": (SRC / instructions_file).read_text(encoding="utf-8"),
+                                                    "maxIterations": 3}}}, x, y)
+
+    def telegram(self, name, text_expr, x, y):
+        return self.add({"name": name, "type": "n8n-nodes-base.telegram", "typeVersion": 1.2, "parameters": {
+            "chatId": self.local.get("telegramChatId", "YOUR_CHAT_ID"), "text": text_expr,
+            "additionalFields": {"appendAttribution": False}}}, x, y)
+
+    def note(self, text, x, y, width=900, height=240):
+        return self.add({"name": f"Note {len(self.nodes) + 1}", "type": "n8n-nodes-base.stickyNote", "typeVersion": 1,
+                         "parameters": {"content": text, "width": width, "height": height, "color": NAVY_NOTE}}, x, y)
+
+    def link(self, source, target, output=0, kind="main"):
+        self.edges.append((source, output, target, kind))
+
+    def chain(self, *names):
+        for a, b in zip(names, names[1:]):
+            self.link(a, b)
+
+    def export(self):
+        names = {n["name"] for n in self.nodes}
+        connections = {}
+        for source, out, target, kind in self.edges:
+            assert source in names and target in names, (self.name, source, target)
+            outs = connections.setdefault(source, {}).setdefault(kind, [])
+            while len(outs) <= out:
+                outs.append([])
+            outs[out].append({"node": target, "type": kind, "index": 0})
+        return {"name": self.name, "nodes": self.nodes, "connections": connections,
+                "settings": {"executionOrder": "v1"}, "pinData": {}}
+
+
+def redirect_checker(local):
+    f = Flow("SEO – Redirect checker", local)
+    f.note("## Redirect and migration checker\nPaste old URL → expected new URL pairs into the form (or run the example). "
+           "Every hop is followed by hand, one request at a time, so chains, temporary redirects and loops show up. "
+           "Each redirect gets PASS, WARN or FAIL with the reason.\n\n**Form address:** open *Redirect form* → *Test URL*.",
+           0, -320, 1000, 220)
+    form = f.form_trigger("Redirect form", "Redirect check",
+                          "One redirect per line: the old URL, then the URL it should end at (comma, tab or arrow between them).",
+                          [{"fieldLabel": "Redirect map", "fieldType": "textarea", "requiredField": True,
+                            "placeholder": "https://old.example.com/a, https://www.example.com/a"}], 0, 0)
+    manual = f.manual(0, 200, "Run with example")
+    example = f.code("Example redirects", "redirects/sample_map.js", 220, 200)
+    read = f.code("Read redirect map", "redirects/parse_map.js", 440, 100)
+    follow = f.code("Follow redirects", "redirects/follow_redirects.js", 660, 100)
+    judge = f.code("Judge redirects", "redirects/judge.js", 880, 100)
+    from_form = f.if_true("Started from the form?", "={{ $('Redirect form').isExecuted }}", 1100, 100)
+    end = f.form_end("Show result", "Redirect check finished", "={{ $('Judge redirects').first().json.report }}", 1320, 20)
+    f.link(form, read)
+    f.chain(manual, example, read, follow, judge, from_form)
+    f.link(from_form, end, 0)
+    return f
+
+
+def keyword_clustering(local):
+    f = Flow("SEO – Keyword clustering", local)
+    f.note("## Keyword clustering and search intent\nGemini groups the keywords and labels each group's intent; the workflow then "
+           "checks every answer against the input (nothing invented, nothing lost) and finds the best existing page for each "
+           "group by matching its most distinctive words with the site's URLs. No good match = possible content gap.\n\n"
+           "**Form address:** open *Keyword form* → *Test URL*. Results are saved in the data table *keyword_clusters*.",
+           0, -340, 1100, 240)
+    form = f.form_trigger("Keyword form", "Keyword clustering",
+                          "Paste keywords (one per line, or a CSV export: the first column is used).",
+                          [{"fieldLabel": "Keywords", "fieldType": "textarea", "requiredField": True},
+                           {"fieldLabel": "Market", "requiredField": False, "placeholder": "Germany (German)"},
+                           {"fieldLabel": "Site or pages", "fieldType": "textarea", "requiredField": False,
+                            "placeholder": "https://www.example.com/  (or a sitemap URL, or a list of page URLs)"}], 0, 0)
+    manual = f.manual(0, 220, "Run with example")
+    example = f.code("Example keywords", "keywords/sample_input.js", 220, 220)
+    prepare = f.code("Prepare keywords", "keywords/prepare.js", 440, 100)
+    agent = f.agent("Cluster with AI", "={{ $json.prompt }}", "keywords/ai_instructions.md", 680, 100)
+    model = f.gemini("Google Gemini Chat Model", 640, 320)
+    merge = f.code("Check and merge clusters", "keywords/merge_clusters.js", 940, 100)
+    match = f.code("Match pages", "keywords/match_pages.js", 1160, 100)
+    rows = f.code("Rows for the table", "keywords/rows.js", 1380, 0)
+    save = f.table("Save results", "insert", 1600, 0)
+    report = f.code("Write report", "keywords/report.js", 1380, 220)
+    from_form = f.if_true("Started from the form?", "={{ $('Keyword form').isExecuted }}", 1600, 220)
+    end = f.form_end("Show result", "Keyword clustering finished", "={{ $('Write report').first().json.report }}", 1820, 160)
+    f.link(form, prepare)
+    f.chain(manual, example, prepare, agent, merge, match, rows, save)
+    f.chain(match, report, from_form)
+    f.link(from_form, end, 0)
+    f.link(model, agent, 0, "ai_languageModel")
+    return f
+
+
+def market_watchdog(local):
+    f = Flow("SEO – Market watchdog (robots.txt and sitemaps)", local)
+    f.note("## robots.txt and sitemap watchdog\nEvery morning: robots.txt and the first sitemap of each market domain. "
+           "Reports what changed since the last check (with the changed robots.txt lines), and alerts on anything critical: "
+           "Googlebot blocked, robots.txt server errors, sitemaps failing or shrinking by half.\n\n"
+           "**After import:** choose the data table *market_watch* in *Load history* and *Save results*. Domains are in *Settings*.",
+           0, -340, 1100, 240)
+    manual = f.manual(0, 0)
+    sched = f.schedule("Every day at 06:15", {"triggerAtHour": 6, "triggerAtMinute": 15}, 0, 200)
+    settings = f.code("Settings", "watchdog/settings.js", 220, 100, {"__DOMAINS__": json.dumps(WATCHED_DOMAINS, indent=4).replace("\n]", "\n  ]")})
+    history = f.table("Load history", "get", 440, 100, alwaysOutputData=True)
+    check = f.code("Check markets", "watchdog/check_markets.js", 660, 100)
+    compare = f.code("Compare with last run", "watchdog/compare.js", 880, 100)
+    rows = f.code("Prepare rows", "watchdog/prepare_rows.js", 1100, 100)
+    save = f.table("Save results", "insert", 1320, 100)
+    summary = f.code("Summary", "watchdog/summary.js", 1540, 100)
+    send = f.if_true("Send alert?", "={{ $json.notify }}", 1760, 100)
+    tg = f.telegram("Telegram alert", "={{ $json.alertText }}", 1980, 20)
+    f.link(manual, settings)
+    f.chain(sched, settings, history, check, compare, rows, save, summary, send)
+    f.link(send, tg, 0)
+    return f
+
+
+def competitor_ads(local):
+    f = Flow("SEO – Competitor ad monitor", local)
+    f.note("## Competitor ad monitor (Google Ads Transparency, BigQuery)\nWeekly: active and new Google ads per brand, country and "
+           "format from Google's public Ads Transparency dataset (EEA and Turkey). Fixed thresholds decide what counts as a notable "
+           "change; Gemini only writes the summary. No keywords, spend or rankings: this data doesn't have them.\n\n"
+           "**After import:** choose *competitor_ads* in *Load history* and *Save results*, your service-account credential in "
+           "*BigQuery*, and set your project ID in *Settings*.", 0, -360, 1200, 260)
+    manual = f.manual(0, 0)
+    sched = f.schedule("Every Monday at 07:10", {"field": "weeks", "triggerAtDay": [1], "triggerAtHour": 7, "triggerAtMinute": 10}, 0, 200)
+    settings = f.code("Settings", "competitors/settings.js", 220, 100, {"'__PROJECT_ID__'": json.dumps(local.get("bigQueryProjectId", "YOUR_PROJECT_ID"))})
+    history = f.table("Load history", "get", 440, 100, alwaysOutputData=True)
+    query = f.code("Build query", "competitors/build_query.js", 660, 100)
+    bq = {"name": "BigQuery", "type": "n8n-nodes-base.googleBigQuery", "typeVersion": 2.1, "alwaysOutputData": True,
+          "parameters": {"authentication": "serviceAccount", "operation": "executeQuery",
+                         "projectId": {"__rl": True, "mode": "id", "value": "={{ $json.projectId }}"},
+                         "sqlQuery": "={{ $json.sql }}", "options": {}}}
+    if local.get("googleApi"):
+        bq["credentials"] = {"googleApi": local["googleApi"]}
+    bigquery = f.add(bq, 880, 100)
+    group = f.code("Group by brand", "competitors/aggregate.js", 1100, 100)
+    compare = f.code("Compare with last week", "competitors/compare.js", 1320, 100)
+    rows = f.code("Prepare rows", "competitors/prepare_rows.js", 1540, 100)
+    save = f.table("Save results", "insert", 1760, 100)
+    summary = f.code("Summary", "competitors/summary.js", 1980, 100)
+    analyst = f.agent("Analyst", "={{ $json.prompt }}", "competitors/ai_instructions.md", 2200, 100)
+    model = f.gemini("Google Gemini Chat Model", 2160, 320)
+    send = f.if_true("Send message?", "={{ $('Summary').first().json.notify }}", 2460, 100)
+    tg = f.telegram("Telegram summary", (
+        "={{ ($('Summary').first().json.headline + '\\n\\n' + $('Summary').first().json.changeText + "
+        "($json.output ? '\\n\\n🧠 Summary (AI – check before acting)\\n' + $json.output : '') + "
+        "'\\n\\nFull table: n8n → SEO – Competitor ad monitor → Summary').slice(0, 4000) }}"), 2680, 20)
+    f.link(manual, settings)
+    f.chain(sched, settings, history, query, bigquery, group, compare, rows, save, summary, analyst, send)
+    f.link(send, tg, 0)
+    f.link(model, analyst, 0, "ai_languageModel")
+    return f
+
+
+BUILDERS = {"redirect-checker": redirect_checker, "keyword-clustering": keyword_clustering,
+            "market-watchdog": market_watchdog, "competitor-ads": competitor_ads}
+
+if __name__ == "__main__":
+    local_mode = len(sys.argv) > 1 and sys.argv[1] == "local"
+    local = json.loads(LOCAL_CONFIG.read_text()) if local_mode and LOCAL_CONFIG.exists() else {}
+    out_dir = ROOT / "workflows" / ("local" if local_mode else "")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name, build in BUILDERS.items():
+        path = out_dir / f"{name}.json"
+        path.write_text(json.dumps(build(local).export(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"{path.relative_to(ROOT)}: {path.stat().st_size} bytes")

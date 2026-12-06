@@ -1,0 +1,2 @@
+run_id,period_days,brand,country,active_ads,new_ads,text_ads,image_ads,video_ads
+example,7,Example,DE,10,2,8,1,1

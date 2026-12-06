@@ -1,0 +1,386 @@
+{
+  "name": "SEO – Keyword clustering",
+  "nodes": [
+    {
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## Keyword clustering and search intent\nGemini groups the keywords and labels each group's intent; the workflow then checks every answer against the input (nothing invented, nothing lost) and finds the best existing page for each group by matching its most distinctive words with the site's URLs. No good match = possible content gap.\n\n**Form address:** open *Keyword form* → *Test URL*. Results are saved in the data table *keyword_clusters*.",
+        "width": 1100,
+        "height": 240,
+        "color": 7
+      },
+      "id": "n1",
+      "position": [
+        0,
+        -340
+      ]
+    },
+    {
+      "name": "Keyword form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "parameters": {
+        "formTitle": "Keyword clustering",
+        "formDescription": "Paste keywords (one per line, or a CSV export: the first column is used).",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Keywords",
+              "fieldType": "textarea",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Market",
+              "requiredField": false,
+              "placeholder": "Germany (German)"
+            },
+            {
+              "fieldLabel": "Site or pages",
+              "fieldType": "textarea",
+              "requiredField": false,
+              "placeholder": "https://www.example.com/  (or a sitemap URL, or a list of page URLs)"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n2",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Run with example",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "id": "n3",
+      "position": [
+        0,
+        220
+      ]
+    },
+    {
+      "name": "Example keywords",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Example input for a manual run. In daily use, fill in the form instead.\n// These are example search queries for the German market, not real search volumes.\nconst keywords = [\n  'mietwagen münchen', 'auto mieten münchen', 'mietwagen münchen flughafen', 'autovermietung münchen flughafen',\n  'mietwagen berlin', 'auto mieten berlin', 'mietwagen berlin hauptbahnhof', 'mietwagen hamburg', 'autovermietung hamburg',\n  'transporter mieten', 'transporter mieten münchen', 'umzugswagen mieten', 'lkw mieten 7 5 t',\n  'elektroauto mieten', 'tesla mieten', 'e auto mieten berlin',\n  'cabrio mieten', 'sportwagen mieten', 'porsche mieten', 'luxusauto mieten',\n  'mietwagen ohne kreditkarte', 'mietwagen mit debitkarte', 'mietwagen ab 18', 'mietwagen fahrer unter 25',\n  'was bedeutet acriss code', 'mietwagen versicherung erklärt', 'vollkasko ohne selbstbeteiligung mietwagen',\n  'mietwagen maut österreich', 'vignette mietwagen schweiz',\n  'einwegmiete auto', 'mietwagen langzeitmiete', 'auto abo', 'auto für einen monat mieten',\n  'sixt kundenservice', 'sixt app', 'sixt öffnungszeiten münchen',\n  'mietwagen mallorca', 'mietwagen mallorca flughafen', 'mietwagen lissabon', 'mietwagen nizza flughafen',\n].join('\\n');\n\nreturn [{ json: {\n  Keywords: keywords,\n  Market: 'Germany (German)',\n  'Site or pages': 'https://www.sixt.de/',\n} }];\n"
+      },
+      "id": "n4",
+      "position": [
+        220,
+        220
+      ]
+    },
+    {
+      "name": "Prepare keywords",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Prepare keywords — cleans the keyword list, collects the site's page URLs (from a list, a sitemap,\n// or a domain's robots.txt) and splits the keywords into chunks for the AI, one item per chunk.\n// ---- Shared helpers (copied into each Code node at build time; n8n Code nodes can't import files) ----\n// The n8n Code sandbox has no URL class, so URLs are handled with small string helpers.\n\nconst USER_AGENT = 'SEO-Health-Monitor/0.5 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)';\n\n// origin(\"https://www.sixt.de/a/b?x=1\") -> \"https://www.sixt.de\"\nfunction origin(url) {\n  const match = String(url).match(/^(https?:\\/\\/[^\\/?#]+)/i);\n  return match ? match[1].toLowerCase() : '';\n}\n\n// Turn a link (absolute, //host, /path or relative) into a full URL\nfunction resolve(href, base) {\n  href = String(href).trim().split('#')[0];\n  if (/^https?:\\/\\//i.test(href)) return href;\n  if (href.startsWith('//')) return base.split(':')[0] + ':' + href;\n  if (href.startsWith('/')) return origin(base) + href;\n  return base.split('#')[0].split('?')[0].replace(/[^\\/]*$/, '') + href;\n}\n\n// Comparable form: lowercase scheme and host, no #fragment, no trailing slash difference\nfunction normalise(url) {\n  const full = String(url).trim().split('#')[0];\n  const host = origin(full);\n  return (host + (host ? full.slice(host.length) : full)).replace(/\\/$/, '');\n}\n\n// All attributes of one HTML tag, e.g. <meta name=\"robots\" content=\"noindex\">\nfunction attributes(tag) {\n  const attrs = {};\n  const pattern = /([a-zA-Z:-]+)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|([^\\s>]+))/g;\n  let match;\n  while ((match = pattern.exec(tag)) !== null) attrs[match[1].toLowerCase()] = (match[3] ?? match[4] ?? match[5] ?? '').trim();\n  return attrs;\n}\nconst tags = (html, name) => (String(html).match(new RegExp(`<${name}\\\\b[^>]*>`, 'gi')) || []).map(attributes);\n\n// Lowercase header names, values as text\nconst lowerHeaders = headers => Object.fromEntries(Object.entries(headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));\n\n// Pause between requests (skipped if the sandbox has no timer)\nconst sleep = ms => (typeof setTimeout === 'function' ? new Promise(done => setTimeout(done, ms)) : Promise.resolve());\n\n// Short fingerprint of a text (FNV-1a), to notice when a file changed\nfunction fingerprint(text) {\n  let hash = 0x811c9dc5;\n  for (let i = 0; i < text.length; i++) {\n    hash ^= text.charCodeAt(i);\n    hash = Math.imul(hash, 0x01000193) >>> 0;\n  }\n  return hash.toString(16).padStart(8, '0');\n}\n\n// One GET request through n8n's own HTTP helper. Never throws: errors come back as { error }.\n// followRedirects false = report a 301 as a 301 instead of silently following it.\nasync function fetchUrl(helpers, url, { followRedirects = true, timeout = 15000 } = {}) {\n  try {\n    const res = await helpers.httpRequest({\n      method: 'GET',\n      url,\n      headers: { 'User-Agent': USER_AGENT },\n      returnFullResponse: true,\n      ignoreHttpStatusErrors: true,\n      disableFollowRedirect: !followRedirects,\n      timeout,\n      json: false,\n    });\n    const body = typeof res.body === 'string' ? res.body : (res.body == null ? '' : String(res.body));\n    return { status: Number(res.statusCode), headers: lowerHeaders(res.headers), body };\n  } catch (e) {\n    return { status: null, headers: {}, body: '', error: e.message || String(e) };\n  }\n}\n// ---- end of shared helpers ----\n\nconst MAX_KEYWORDS = 300;\nconst CHUNK_SIZE = 120;\nconst MAX_PAGES = 5000;\nconst MAX_CHILD_SITEMAPS = 6;\nconst input = $input.first().json;\n\n// ---- Keywords: one per line (or comma/semicolon/tab separated); for CSV exports the first column is used\nconst keywords = [];\nfor (const raw of String(input.Keywords || '').split(/\\r?\\n/)) {\n  const cells = raw.includes('\\t') || raw.includes(';') ? raw.split(/[\\t;]/) : raw.split(',');\n  if (/^\\s*\"?(keywords?|query|queries|suchbegriff)\"?\\s*$/i.test(cells[0])) continue; // header row of an export\n  const parts = /\\d/.test(cells[1] || '') ? [cells[0]] : cells; // \"keyword, volume\" rows: keep the keyword\n  for (const part of parts) {\n    const k = part.trim().toLowerCase().replace(/\\s+/g, ' ').replace(/^\"|\"$/g, '');\n    if (!k || k === 'keyword' || k === 'keywords' || /^\\d+$/.test(k)) continue;\n    if (!keywords.includes(k)) keywords.push(k);\n  }\n}\nif (keywords.length === 0) throw new Error('No keywords given. Paste one keyword per line.');\nconst dropped = Math.max(0, keywords.length - MAX_KEYWORDS);\nkeywords.length = Math.min(keywords.length, MAX_KEYWORDS);\n\n// ---- Pages to match against\nconst urls = (String(input['Site or pages'] || '').match(/https?:\\/\\/[^\\s,;\"'<>]+/gi) || []);\nlet pages = [];\nlet pagesSource = 'none given';\nconst locsIn = xml => (xml.match(/<loc>\\s*([^<]+?)\\s*<\\/loc>/gi) || []).map(t => t.replace(/<\\/?loc>/gi, '').trim().replace(/&amp;/g, '&'));\n\nasync function readSitemap(url) {\n  const res = await fetchUrl(this.helpers, url);\n  if (res.status !== 200) return [];\n  if (/<sitemapindex\\b/i.test(res.body)) {\n    const children = locsIn(res.body).filter(u => !u.endsWith('.gz'));\n    const picked = [];\n    for (let i = 0; i < Math.min(MAX_CHILD_SITEMAPS, children.length); i++) {\n      picked.push(children[Math.floor(i * children.length / Math.min(MAX_CHILD_SITEMAPS, children.length))]);\n    }\n    const found = [];\n    for (const child of picked) {\n      const c = await fetchUrl(this.helpers, child);\n      await sleep(300);\n      if (c.status === 200) found.push(...locsIn(c.body));\n    }\n    return found;\n  }\n  return locsIn(res.body);\n}\n\nif (urls.length === 1 && !/\\.xml(\\?|$)/i.test(urls[0]) && /^https?:\\/\\/[^\\/]+\\/?$/.test(urls[0])) {\n  // A bare domain: find its sitemap through robots.txt\n  const robots = await fetchUrl(this.helpers, origin(urls[0]) + '/robots.txt');\n  const sitemap = (robots.body.match(/^\\s*sitemap\\s*:\\s*(\\S+)/im) || [])[1];\n  if (sitemap) { pages = await readSitemap.call(this, sitemap); pagesSource = `sitemap ${sitemap} (via robots.txt)`; }\n  else pagesSource = `no sitemap found in ${origin(urls[0])}/robots.txt`;\n} else if (urls.length === 1 && /\\.xml(\\?|$)/i.test(urls[0])) {\n  pages = await readSitemap.call(this, urls[0]);\n  pagesSource = `sitemap ${urls[0]}`;\n} else if (urls.length > 0) {\n  pages = urls;\n  pagesSource = `${urls.length} pages pasted in`;\n}\npages = [...new Set(pages)].slice(0, MAX_PAGES);\n\n// ---- One item per chunk; the prompt text for the AI is built here\nconst market = String(input.Market || 'not specified').trim();\nconst chunks = [];\nfor (let i = 0; i < keywords.length; i += CHUNK_SIZE) chunks.push(keywords.slice(i, i + CHUNK_SIZE));\n\nreturn chunks.map((chunk, index) => ({\n  json: {\n    chunkIndex: index,\n    keywords: chunk,\n    prompt: `Market: ${market}\\nGroup these ${chunk.length} search keywords. Return JSON only.\\n\\n${JSON.stringify(chunk)}`,\n    // Shared details, kept on the first item only\n    ...(index === 0 ? { market, pages, pagesSource, totalKeywords: keywords.length, dropped } : {}),\n  },\n}));\n"
+      },
+      "id": "n5",
+      "position": [
+        440,
+        100
+      ]
+    },
+    {
+      "name": "Cluster with AI",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}",
+        "options": {
+          "systemMessage": "You group search keywords for an SEO team. You receive a market and a JSON list of keywords.\n\nGroup keywords that a single page could satisfy: same topic and the same need. Split groups when the need differs, for example renting a car in a city versus at that city's airport, or a vehicle type versus a location.\n\nFor every group give:\n- \"name\": a short, descriptive group name in English, 2 to 5 words, lowercase (for example \"car rental munich airport\").\n- \"intent\": exactly one of \"transactional\" (wants to rent or book now), \"commercial\" (comparing options or prices before deciding), \"informational\" (wants to understand something), \"navigational\" (looking for a specific brand page, app or service), \"local\" (looking for a branch, opening hours or a place).\n- \"keywords\": the keywords in this group, copied exactly as given.\n\nRules:\n- Use every keyword exactly once. Never invent, translate or change keywords.\n- A group may have one keyword if it fits nowhere else.\n- Answer with JSON only, no other text, in this shape:\n{\"clusters\":[{\"name\":\"...\",\"intent\":\"...\",\"keywords\":[\"...\",\"...\"]}]}\n",
+          "maxIterations": 3
+        }
+      },
+      "id": "n6",
+      "position": [
+        680,
+        100
+      ]
+    },
+    {
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "parameters": {
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "n7",
+      "position": [
+        640,
+        320
+      ]
+    },
+    {
+      "name": "Check and merge clusters",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Check and merge clusters — the AI's answer is checked against the input, never trusted blindly:\n// unknown keywords are dropped, duplicates removed, missing keywords go to \"unclustered\",\n// and groups with the same name from different chunks are merged.\nconst INTENTS = ['transactional', 'commercial', 'informational', 'navigational', 'local'];\nconst chunks = $('Prepare keywords').all().map(item => item.json);\nconst answers = $input.all().map(item => item.json);\n\nconst clusters = {}; // name -> { name, intents: {}, keywords: [] }\nconst problems = [];\nconst used = new Set();\n\nanswers.forEach((answer, i) => {\n  const chunk = chunks[i] || { keywords: [] };\n  const allowed = new Set(chunk.keywords);\n  let parsed = null;\n  try {\n    const text = String(answer.output ?? answer.text ?? '').replace(/^```(?:json)?\\s*|\\s*```$/g, '').trim();\n    parsed = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));\n  } catch (e) {\n    problems.push(`Chunk ${i + 1}: the AI answer wasn't valid JSON (${answer.error?.message || e.message}); its keywords are unclustered`);\n  }\n  for (const c of parsed?.clusters || []) {\n    const name = String(c.name || 'unnamed').trim().toLowerCase().replace(/\\s+/g, ' ');\n    const intent = INTENTS.includes(String(c.intent).toLowerCase()) ? String(c.intent).toLowerCase() : 'unknown';\n    clusters[name] = clusters[name] || { name, intents: {}, keywords: [] };\n    for (const raw of c.keywords || []) {\n      const k = String(raw).trim().toLowerCase().replace(/\\s+/g, ' ');\n      if (!allowed.has(k)) { problems.push(`The AI returned \"${k}\", which wasn't in the list; ignored`); continue; }\n      if (used.has(k)) continue;\n      used.add(k);\n      clusters[name].keywords.push(k);\n      clusters[name].intents[intent] = (clusters[name].intents[intent] || 0) + 1;\n    }\n  }\n});\n\n// Keywords the AI left out\nconst missing = chunks.flatMap(c => c.keywords).filter(k => !used.has(k));\nif (missing.length) {\n  clusters['unclustered'] = { name: 'unclustered', intents: { unknown: missing.length }, keywords: missing };\n  problems.push(`${missing.length} ${missing.length === 1 ? 'keyword wasn\\'t' : 'keywords weren\\'t'} assigned by the AI and ${missing.length === 1 ? 'is' : 'are'} listed as \"unclustered\"`);\n}\n\n// Majority intent per merged group\nconst result = Object.values(clusters)\n  .filter(c => c.keywords.length > 0)\n  .map(c => ({\n    name: c.name,\n    intent: Object.entries(c.intents).sort((a, b) => b[1] - a[1])[0][0],\n    keywords: c.keywords,\n  }))\n  .sort((a, b) => b.keywords.length - a.keywords.length);\n\nreturn [{ json: { clusters: result, problems } }];\n"
+      },
+      "id": "n8",
+      "position": [
+        940,
+        100
+      ]
+    },
+    {
+      "name": "Match pages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Match pages — finds the best existing page for each cluster by comparing the cluster's most\n// distinctive words with the words in each URL. Plain rules, so every suggestion can be explained.\n// No good match means a possible content gap.\nconst MIN_SCORE = 0.5;\nconst first = $('Prepare keywords').first().json;\nconst pages = first.pages || [];\nconst { clusters, problems } = $input.first().json;\n\nconst STOP = new Set(['in', 'im', 'am', 'an', 'ab', 'bei', 'der', 'die', 'das', 'den', 'dem', 'des', 'und', 'mit', 'von', 'vom',\n  'zu', 'zum', 'zur', 'für', 'fuer', 'auf', 'ohne', 'was', 'wie', 'ein', 'eine', 'einen', 'the', 'a', 'an', 'for', 'and', 'of',\n  'to', 'at', 'near', 'with', 'without', 'is', 'what', 'how', 'my', 'me', 'de', 'la', 'le', 'et', 'en']);\nconst fold = s => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')\n  .normalize('NFD').replace(/[̀-ͯ]/g, '');\nconst words = s => fold(s).split(/[^a-z0-9]+/).filter(w => w.length > 1 && !STOP.has(w));\nconst urlWords = url => words(String(url).replace(/^https?:\\/\\/[^\\/]+/i, '').replace(/[?#].*$/, ''));\n\n// A URL word matches a keyword word if equal, or if one contains the other (German compounds: mietwagen / mietwagenleitfaden)\nconst matches = (kw, uw) => kw === uw || (kw.length >= 5 && uw.includes(kw)) || (uw.length >= 5 && kw.includes(uw));\n\nconst pageWords = pages.map(url => ({ url, words: urlWords(url) }));\n\n// How distinctive a word is: words used in many clusters (\"mietwagen\", \"flughafen\") say little about which page fits;\n// words used in one cluster (\"nizza\", \"transporter\") say a lot\nconst clusterWords = clusters.map(c => new Set(c.keywords.flatMap(words)));\nconst idf = w => Math.log(1 + clusters.length / Math.max(1, clusterWords.filter(set => set.has(w)).length));\n\nconst matched = clusters.map(c => {\n  const freq = {};\n  for (const k of c.keywords) for (const w of new Set(words(k))) freq[w] = (freq[w] || 0) + 1;\n  const weighted = Object.entries(freq).map(([w, n]) => [w, n * idf(w)]).sort((a, b) => b[1] - a[1]).slice(0, 5);\n  const total = weighted.reduce((s, [, n]) => s + n, 0) || 1;\n  // The most distinctive word(s) must appear in the URL, otherwise the page is about something else\n  const anchors = weighted.filter(([, n]) => n >= weighted[0][1] - 1e-9).map(([w]) => w);\n\n  let best = { url: null, score: 0 };\n  if (c.name !== 'unclustered' && weighted.length) {\n    for (const p of pageWords) {\n      if (!anchors.some(a => p.words.some(u => matches(a, u)))) continue;\n      const covered = weighted.filter(([w]) => p.words.some(u => matches(w, u))).reduce((s, [, n]) => s + n, 0);\n      // Prefer shorter (more specific) URLs when scores tie\n      const score = covered / total - p.words.length * 0.001;\n      if (score > best.score) best = { url: p.url, score };\n    }\n  }\n  const score = Math.max(0, Math.round(best.score * 100) / 100);\n  return {\n    ...c,\n    topWords: weighted.map(([w]) => w),\n    suggestedPage: score >= MIN_SCORE ? best.url : null,\n    matchScore: score,\n    gap: c.name !== 'unclustered' && pages.length > 0 && score < MIN_SCORE,\n  };\n});\n\nreturn [{ json: { clusters: matched, problems, pagesChecked: pages.length } }];\n"
+      },
+      "id": "n9",
+      "position": [
+        1160,
+        100
+      ]
+    },
+    {
+      "name": "Rows for the table",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Rows for the table — one row per keyword, exactly the columns of the keyword_clusters data table.\nconst first = $('Prepare keywords').first().json;\nconst { clusters } = $input.first().json;\nconst runId = new Date().toISOString();\n\nreturn clusters.flatMap(c => c.keywords.map(k => ({ json: {\n  run_id: runId,\n  market: first.market,\n  cluster: c.name,\n  intent: c.intent,\n  keyword: k,\n  suggested_page: c.suggestedPage || '',\n  match_score: c.matchScore,\n  content_gap: c.gap,\n} })));\n"
+      },
+      "id": "n10",
+      "position": [
+        1380,
+        0
+      ]
+    },
+    {
+      "name": "Save results",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "n11",
+      "position": [
+        1600,
+        0
+      ]
+    },
+    {
+      "name": "Write report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Write report — a readable summary, shown on the form's last page and in n8n.\nconst first = $('Prepare keywords').first().json;\nconst { clusters, problems, pagesChecked } = $('Match pages').first().json;\n\nconst byIntent = {};\nfor (const c of clusters) byIntent[c.intent] = (byIntent[c.intent] || 0) + c.keywords.length;\nconst gaps = clusters.filter(c => c.gap);\n\nconst lines = clusters.map(c =>\n  `• ${c.name} (${c.intent}, ${c.keywords.length} ${c.keywords.length === 1 ? 'keyword' : 'keywords'})\\n    ${c.keywords.slice(0, 6).join(', ')}${c.keywords.length > 6 ? ', …' : ''}\\n    ` +\n  (c.name === 'unclustered' ? '' : c.suggestedPage ? `→ ${c.suggestedPage} (match ${c.matchScore})` : pagesChecked ? `→ no matching page: possible content gap (best match ${c.matchScore})` : '→ no pages given to match against'));\n\nconst report = [\n  `Keyword clustering – market: ${first.market}`,\n  `${first.totalKeywords} keywords in ${clusters.length} groups${first.dropped ? ` (${first.dropped} more were over the limit and skipped)` : ''}`,\n  `Intent: ${Object.entries(byIntent).map(([k, v]) => `${k} ${v}`).join(', ')}`,\n  `Pages compared: ${pagesChecked} from ${first.pagesSource}`,\n  `Possible content gaps: ${gaps.length}${gaps.length ? ' – ' + gaps.map(g => g.name).join('; ') : ''}`,\n  ...(problems.length ? ['', 'Notes:', ...problems.slice(0, 10).map(p => `- ${p}`)] : []),\n  '', ...lines,\n].join('\\n');\n\nreturn [{ json: { report, groups: clusters.length, contentGaps: gaps.length } }];\n"
+      },
+      "id": "n12",
+      "position": [
+        1380,
+        220
+      ]
+    },
+    {
+      "name": "Started from the form?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c12",
+              "leftValue": "={{ $('Keyword form').isExecuted }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "n13",
+      "position": [
+        1600,
+        220
+      ]
+    },
+    {
+      "name": "Show result",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Keyword clustering finished",
+        "completionMessage": "={{ $('Write report').first().json.report }}",
+        "options": {}
+      },
+      "id": "n14",
+      "position": [
+        1820,
+        160
+      ]
+    }
+  ],
+  "connections": {
+    "Keyword form": {
+      "main": [
+        [
+          {
+            "node": "Prepare keywords",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run with example": {
+      "main": [
+        [
+          {
+            "node": "Example keywords",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Example keywords": {
+      "main": [
+        [
+          {
+            "node": "Prepare keywords",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare keywords": {
+      "main": [
+        [
+          {
+            "node": "Cluster with AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cluster with AI": {
+      "main": [
+        [
+          {
+            "node": "Check and merge clusters",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check and merge clusters": {
+      "main": [
+        [
+          {
+            "node": "Match pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match pages": {
+      "main": [
+        [
+          {
+            "node": "Rows for the table",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Write report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rows for the table": {
+      "main": [
+        [
+          {
+            "node": "Save results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write report": {
+      "main": [
+        [
+          {
+            "node": "Started from the form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Started from the form?": {
+      "main": [
+        [
+          {
+            "node": "Show result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Cluster with AI",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

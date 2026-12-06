@@ -1,0 +1,329 @@
+{
+  "name": "SEO – Market watchdog (robots.txt and sitemaps)",
+  "nodes": [
+    {
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## robots.txt and sitemap watchdog\nEvery morning: robots.txt and the first sitemap of each market domain. Reports what changed since the last check (with the changed robots.txt lines), and alerts on anything critical: Googlebot blocked, robots.txt server errors, sitemaps failing or shrinking by half.\n\n**After import:** choose the data table *market_watch* in *Load history* and *Save results*. Domains are in *Settings*.",
+        "width": 1100,
+        "height": 240,
+        "color": 7
+      },
+      "id": "n1",
+      "position": [
+        0,
+        -340
+      ]
+    },
+    {
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "id": "n2",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Every day at 06:15",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 6,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "id": "n3",
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "name": "Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Settings — the markets to watch. Add or remove domains here.\nconst settings = {\n  domains: [\n    \"www.sixt.de\",\n    \"www.sixt.co.uk\",\n    \"www.sixt.com\",\n    \"www.sixt.fr\",\n    \"www.sixt.it\",\n    \"www.sixt.es\",\n    \"www.sixt.nl\",\n    \"www.sixt.at\",\n    \"www.sixt.ch\"\n  ],\n  // When to send a Telegram message: 'critical' (only critical changes), 'changes' (any change) or 'always'\n  notifyOn: 'critical',\n};\nreturn [{ json: { ...settings, runId: new Date().toISOString() } }];\n"
+      },
+      "id": "n4",
+      "position": [
+        220,
+        100
+      ]
+    },
+    {
+      "name": "Load history",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "returnAll": true
+      },
+      "alwaysOutputData": true,
+      "id": "n5",
+      "position": [
+        440,
+        100
+      ]
+    },
+    {
+      "name": "Check markets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Check markets — for every domain: fetch robots.txt, read its rules for Googlebot,\n// then fetch the first sitemap it lists and count its entries. One request at a time.\n// ---- Shared helpers (copied into each Code node at build time; n8n Code nodes can't import files) ----\n// The n8n Code sandbox has no URL class, so URLs are handled with small string helpers.\n\nconst USER_AGENT = 'SEO-Health-Monitor/0.5 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)';\n\n// origin(\"https://www.sixt.de/a/b?x=1\") -> \"https://www.sixt.de\"\nfunction origin(url) {\n  const match = String(url).match(/^(https?:\\/\\/[^\\/?#]+)/i);\n  return match ? match[1].toLowerCase() : '';\n}\n\n// Turn a link (absolute, //host, /path or relative) into a full URL\nfunction resolve(href, base) {\n  href = String(href).trim().split('#')[0];\n  if (/^https?:\\/\\//i.test(href)) return href;\n  if (href.startsWith('//')) return base.split(':')[0] + ':' + href;\n  if (href.startsWith('/')) return origin(base) + href;\n  return base.split('#')[0].split('?')[0].replace(/[^\\/]*$/, '') + href;\n}\n\n// Comparable form: lowercase scheme and host, no #fragment, no trailing slash difference\nfunction normalise(url) {\n  const full = String(url).trim().split('#')[0];\n  const host = origin(full);\n  return (host + (host ? full.slice(host.length) : full)).replace(/\\/$/, '');\n}\n\n// All attributes of one HTML tag, e.g. <meta name=\"robots\" content=\"noindex\">\nfunction attributes(tag) {\n  const attrs = {};\n  const pattern = /([a-zA-Z:-]+)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|([^\\s>]+))/g;\n  let match;\n  while ((match = pattern.exec(tag)) !== null) attrs[match[1].toLowerCase()] = (match[3] ?? match[4] ?? match[5] ?? '').trim();\n  return attrs;\n}\nconst tags = (html, name) => (String(html).match(new RegExp(`<${name}\\\\b[^>]*>`, 'gi')) || []).map(attributes);\n\n// Lowercase header names, values as text\nconst lowerHeaders = headers => Object.fromEntries(Object.entries(headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));\n\n// Pause between requests (skipped if the sandbox has no timer)\nconst sleep = ms => (typeof setTimeout === 'function' ? new Promise(done => setTimeout(done, ms)) : Promise.resolve());\n\n// Short fingerprint of a text (FNV-1a), to notice when a file changed\nfunction fingerprint(text) {\n  let hash = 0x811c9dc5;\n  for (let i = 0; i < text.length; i++) {\n    hash ^= text.charCodeAt(i);\n    hash = Math.imul(hash, 0x01000193) >>> 0;\n  }\n  return hash.toString(16).padStart(8, '0');\n}\n\n// One GET request through n8n's own HTTP helper. Never throws: errors come back as { error }.\n// followRedirects false = report a 301 as a 301 instead of silently following it.\nasync function fetchUrl(helpers, url, { followRedirects = true, timeout = 15000 } = {}) {\n  try {\n    const res = await helpers.httpRequest({\n      method: 'GET',\n      url,\n      headers: { 'User-Agent': USER_AGENT },\n      returnFullResponse: true,\n      ignoreHttpStatusErrors: true,\n      disableFollowRedirect: !followRedirects,\n      timeout,\n      json: false,\n    });\n    const body = typeof res.body === 'string' ? res.body : (res.body == null ? '' : String(res.body));\n    return { status: Number(res.statusCode), headers: lowerHeaders(res.headers), body };\n  } catch (e) {\n    return { status: null, headers: {}, body: '', error: e.message || String(e) };\n  }\n}\n// ---- end of shared helpers ----\n\nconst MAX_ROBOTS_CHARS = 10000;\nconst settings = $('Settings').first().json;\nconst checkedAt = new Date().toISOString();\n\n// Group robots.txt rules by user-agent, the way crawlers read them\nfunction readRobots(text) {\n  const groups = [];\n  const sitemaps = [];\n  let current = null;\n  let lastWasAgent = false;\n  for (const raw of text.split(/\\r?\\n/)) {\n    const line = raw.replace(/#.*/, '').trim();\n    const match = line.match(/^([a-z-]+)\\s*:\\s*(.*)$/i);\n    if (!match) continue;\n    const field = match[1].toLowerCase();\n    const value = match[2].trim();\n    if (field === 'sitemap') { sitemaps.push(value); continue; }\n    if (field === 'user-agent') {\n      if (!lastWasAgent) { current = { agents: [], allow: [], disallow: [] }; groups.push(current); }\n      current.agents.push(value.toLowerCase());\n      lastWasAgent = true;\n      continue;\n    }\n    lastWasAgent = false;\n    if (!current) continue;\n    if (field === 'allow') current.allow.push(value);\n    if (field === 'disallow' && value) current.disallow.push(value);\n  }\n  return { groups, sitemaps };\n}\n\n// Googlebot follows its own group if there is one, otherwise the * group\nfunction blocksWholeSite(groups) {\n  const own = groups.filter(g => g.agents.includes('googlebot'));\n  const effective = own.length ? own : groups.filter(g => g.agents.includes('*'));\n  return effective.some(g => g.disallow.includes('/') && !g.allow.some(a => a === '/' || a === '/*'));\n}\n\nconst results = [];\nfor (const domain of settings.domains) {\n  const robotsUrl = `https://${domain}/robots.txt`;\n  const robots = await fetchUrl(this.helpers, robotsUrl);\n  await sleep(500);\n  const text = robots.status === 200 ? robots.body : '';\n  const { groups, sitemaps } = readRobots(text);\n\n  let sitemap = { status: null, entries: null, isIndex: null };\n  const sitemapUrl = sitemaps[0] || '';\n  if (sitemapUrl) {\n    const res = await fetchUrl(this.helpers, sitemapUrl);\n    await sleep(500);\n    sitemap = {\n      status: res.status,\n      entries: res.status === 200 ? (res.body.match(/<loc>/gi) || []).length : null,\n      isIndex: res.status === 200 ? /<sitemapindex\\b/i.test(res.body) : null,\n      error: res.error || null,\n    };\n  }\n\n  results.push({\n    json: {\n      domain,\n      checkedAt,\n      robotsStatus: robots.status,\n      robotsError: robots.error || null,\n      robotsText: text.slice(0, MAX_ROBOTS_CHARS),\n      robotsHash: text ? fingerprint(text) : '',\n      blocksAll: blocksWholeSite(groups),\n      sitemapCount: sitemaps.length,\n      sitemapUrl,\n      sitemapStatus: sitemap.status,\n      sitemapEntries: sitemap.entries,\n      sitemapIsIndex: sitemap.isIndex,\n      sitemapError: sitemap.error || null,\n    },\n  });\n}\nreturn results;\n"
+      },
+      "id": "n6",
+      "position": [
+        660,
+        100
+      ]
+    },
+    {
+      "name": "Compare with last run",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Compare with last run — what changed per market since the last saved check, plus problems that\n// matter even without a change (a site blocked for Googlebot is critical every day until fixed).\nconst settings = $('Settings').first().json;\nconst current = $input.all().map(item => item.json);\nconst history = $('Load history').all().map(item => item.json)\n  .filter(r => r.domain && r.run_id && r.run_id !== 'example' && r.run_id !== settings.runId);\n\n// Last saved row per domain\nconst last = {};\nfor (const row of history) {\n  if (!last[row.domain] || row.run_id > last[row.domain].run_id) last[row.domain] = row;\n}\n\nconst lines = text => new Set(String(text || '').split(/\\r?\\n/).map(l => l.trim()).filter(Boolean));\n\nreturn current.map(now => {\n  const before = last[now.domain];\n  const changes = [];\n  const state = [];\n  const add = (list, severity, message) => list.push({ severity, message });\n\n  // Problems right now\n  if (now.robotsStatus === null) add(state, 'critical', `robots.txt could not be fetched (${now.robotsError})`);\n  else if (now.robotsStatus >= 500 || now.robotsStatus === 429) add(state, 'critical', `robots.txt returns ${now.robotsStatus}: Google treats the whole site as blocked until it recovers`);\n  else if (now.robotsStatus >= 400) add(state, 'warning', `robots.txt returns ${now.robotsStatus}: Google treats this as \"crawl everything\"`);\n  if (now.blocksAll) add(state, 'critical', 'robots.txt blocks Googlebot from the whole site (Disallow: /)');\n  if (now.robotsStatus === 200 && now.sitemapCount === 0) add(state, 'info', 'robots.txt lists no sitemap');\n  if (now.sitemapUrl && now.sitemapStatus !== 200) add(state, 'warning', `Sitemap ${now.sitemapUrl} returns ${now.sitemapStatus ?? 'no response'}`);\n\n  // Changes since the last check\n  if (before) {\n    if (Number(before.robots_status) !== now.robotsStatus) {\n      const severity = now.robotsStatus === 200 ? 'info'\n        : now.robotsStatus >= 500 || now.robotsStatus === null ? 'critical' : 'warning';\n      add(changes, severity, `robots.txt status changed: ${before.robots_status} → ${now.robotsStatus ?? 'no response'}` +\n        (now.robotsStatus === 200 ? ' (recovered)' : ''));\n    }\n    if (String(before.blocks_all) !== String(now.blocksAll) && now.blocksAll) {\n      add(changes, 'critical', 'robots.txt now blocks Googlebot from the whole site');\n    }\n    if (before.robots_hash && now.robotsHash && before.robots_hash !== now.robotsHash) {\n      const old = lines(before.robots_text);\n      const fresh = lines(now.robotsText);\n      const added = [...fresh].filter(l => !old.has(l));\n      const removed = [...old].filter(l => !fresh.has(l));\n      const touchesRules = [...added, ...removed].some(l => /^(dis)?allow\\s*:/i.test(l));\n      const shown = [...added.map(l => `+ ${l}`), ...removed.map(l => `- ${l}`)];\n      add(changes, touchesRules ? 'warning' : 'info',\n        `robots.txt changed (${added.length} lines added, ${removed.length} removed)` +\n        (shown.length ? ':\\n      ' + shown.slice(0, 8).join('\\n      ') + (shown.length > 8 ? `\\n      … ${shown.length - 8} more` : '') : ''));\n    }\n    if ((before.sitemap_url || '') !== now.sitemapUrl) {\n      add(changes, 'warning', `Sitemap in robots.txt changed: ${before.sitemap_url || '(none)'} → ${now.sitemapUrl || '(none)'}`);\n    }\n    if (Number(before.sitemap_status) === 200 && now.sitemapUrl && now.sitemapStatus !== 200) {\n      add(changes, 'critical', `Sitemap stopped working: now returns ${now.sitemapStatus ?? 'no response'}`);\n    }\n    const prev = Number(before.sitemap_entries);\n    if (prev > 0 && now.sitemapEntries !== null && now.sitemapUrl === before.sitemap_url) {\n      const drop = (prev - now.sitemapEntries) / prev;\n      if (drop > 0.5) add(changes, 'critical', `Sitemap entries fell from ${prev} to ${now.sitemapEntries}`);\n      else if (drop > 0.2) add(changes, 'warning', `Sitemap entries fell from ${prev} to ${now.sitemapEntries}`);\n      else if (drop < -0.5) add(changes, 'info', `Sitemap entries rose from ${prev} to ${now.sitemapEntries}`);\n    }\n  }\n\n  return { json: { ...now, firstCheck: !before, previousCheck: before ? before.run_id : null, changes, state } };\n});\n"
+      },
+      "id": "n7",
+      "position": [
+        880,
+        100
+      ]
+    },
+    {
+      "name": "Prepare rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Prepare rows — exactly the columns of the market_watch data table.\nconst settings = $('Settings').first().json;\nreturn $input.all().map(({ json: m }) => ({\n  json: {\n    run_id: settings.runId,\n    checked_at: m.checkedAt,\n    domain: m.domain,\n    robots_status: m.robotsStatus,\n    robots_hash: m.robotsHash,\n    robots_text: m.robotsText,\n    blocks_all: m.blocksAll,\n    sitemap_url: m.sitemapUrl,\n    sitemap_status: m.sitemapStatus,\n    sitemap_entries: m.sitemapEntries,\n    sitemap_is_index: m.sitemapIsIndex,\n  },\n}));\n"
+      },
+      "id": "n8",
+      "position": [
+        1100,
+        100
+      ]
+    },
+    {
+      "name": "Save results",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "n9",
+      "position": [
+        1320,
+        100
+      ]
+    },
+    {
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Summary — one line per market, changes first, and whether to send an alert.\nconst settings = $('Settings').first().json;\nconst markets = $('Compare with last run').all().map(item => item.json);\nconst icon = s => (s === 'critical' ? '🔴' : s === 'warning' ? '🟠' : '🔵');\n\nconst allChanges = markets.flatMap(m => m.changes.map(c => ({ ...c, domain: m.domain })));\nconst allState = markets.flatMap(m => m.state.map(c => ({ ...c, domain: m.domain })));\n// Markets with at least one critical problem or change (a market is counted once)\nconst critical = new Set([...allChanges, ...allState].filter(c => c.severity === 'critical').map(c => c.domain)).size;\nconst firstRun = markets.every(m => m.firstCheck);\n\nconst marketLines = markets.map(m => {\n  const worst = [...m.changes, ...m.state].map(c => c.severity);\n  const mark = worst.includes('critical') ? '🔴' : worst.includes('warning') ? '🟠' : '🟢';\n  const sitemap = m.sitemapUrl ? `sitemap ${m.sitemapStatus ?? '—'}, ${m.sitemapEntries ?? '?'} ${m.sitemapIsIndex ? 'sitemaps' : 'URLs'}` : 'no sitemap listed';\n  return [`${mark} ${m.domain}: robots.txt ${m.robotsStatus ?? 'no response'}, ${sitemap}`,\n    ...m.state.map(c => `    - ${c.severity.toUpperCase()}: ${c.message}`)].join('\\n');\n});\n\nconst changeLines = firstRun\n  ? ['First check: baseline saved, changes will be reported from the next run.']\n  : allChanges.length\n    ? allChanges.map(c => `${icon(c.severity)} ${c.domain}: ${c.message}`)\n    : ['No changes since the last check.'];\n\nconst report = [\n  `Market watchdog – ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`,\n  `${markets.length} markets checked, ${critical} with critical problems`,\n  '', 'CHANGES', ...changeLines, '', 'MARKETS', ...marketLines,\n].join('\\n');\n\nconst notify = settings.notifyOn === 'always'\n  || (settings.notifyOn === 'changes' && allChanges.length > 0)\n  || critical > 0;\n\nlet alertText = [\n  `${critical ? '🚨' : 'ℹ️'} Market watchdog: ${markets.length} markets, ${critical} with critical problems`, '',\n  ...changeLines,\n  // Ongoing critical problems, unless that market already has a critical change above\n  ...allState.filter(c => c.severity === 'critical' && !allChanges.some(x => x.domain === c.domain && x.severity === 'critical'))\n    .map(c => `🔴 ${c.domain}: ${c.message}`),\n].join('\\n');\nif (alertText.length > 3900) alertText = alertText.slice(0, 3900) + '\\n… (see the full report in n8n)';\n\nreturn [{ json: { markets: markets.length, critical, changes: allChanges.length, notify, alertText, report } }];\n"
+      },
+      "id": "n10",
+      "position": [
+        1540,
+        100
+      ]
+    },
+    {
+      "name": "Send alert?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c10",
+              "leftValue": "={{ $json.notify }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "n11",
+      "position": [
+        1760,
+        100
+      ]
+    },
+    {
+      "name": "Telegram alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "parameters": {
+        "chatId": "YOUR_CHAT_ID",
+        "text": "={{ $json.alertText }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "n12",
+      "position": [
+        1980,
+        20
+      ]
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every day at 06:15": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Load history",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load history": {
+      "main": [
+        [
+          {
+            "node": "Check markets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check markets": {
+      "main": [
+        [
+          {
+            "node": "Compare with last run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare with last run": {
+      "main": [
+        [
+          {
+            "node": "Prepare rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare rows": {
+      "main": [
+        [
+          {
+            "node": "Save results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save results": {
+      "main": [
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary": {
+      "main": [
+        [
+          {
+            "node": "Send alert?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send alert?": {
+      "main": [
+        [
+          {
+            "node": "Telegram alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,16 @@
+// Prepare rows — exactly the columns of the competitor_ads data table, one row per brand and country.
+const settings = $('Settings').first().json;
+const { brands } = $input.first().json;
+return brands.map(b => ({
+  json: {
+    run_id: settings.runId,
+    period_days: settings.lookbackDays,
+    brand: b.brand,
+    country: b.country,
+    active_ads: b.activeAds,
+    new_ads: b.newAds,
+    text_ads: b.textAds,
+    image_ads: b.imageAds,
+    video_ads: b.videoAds,
+  },
+}));
