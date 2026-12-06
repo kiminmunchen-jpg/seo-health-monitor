@@ -3,10 +3,14 @@ const settings = $('Settings').first().json;
 const { brands, changes, previousRun, rowsFromBigQuery, unmatchedAdvertisers } = $('Compare with last week').first().json;
 
 const countries = [...new Set(brands.map(b => b.country))].sort();
+// 1234567 -> "1.2M"
+const short = n => n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(0) + 'k' : String(n);
+const shown = b => (b.shownMax ? `shown ${short(b.shownMin)}–${short(b.shownMax)}` : 'shown: no data');
+const where = b => b.surfaces.slice(0, 3).map(x => `${x.name} ${x.ads}`).join(', ') || 'surface: no data';
 const tables = countries.map(country => {
   const rows = brands.filter(b => b.country === country).sort((a, b) => b.activeAds - a.activeAds);
-  return [`${country}:`, ...rows.map(b => `  ${b.brand.padEnd(12)} ${String(b.activeAds).padStart(5)} active, ${String(b.newAds).padStart(4)} new` +
-    `  (text ${b.textAds}, image ${b.imageAds}, video ${b.videoAds})`)].join('\n');
+  return [`${country}:`, ...rows.map(b => `  ${b.brand.padEnd(12)} ${String(b.activeAds).padStart(5)} active, ${String(b.newAds).padStart(4)} new, ${shown(b)}` +
+    `\n               formats: text ${b.textAds}, image ${b.imageAds}, video ${b.videoAds}; where: ${where(b)}`)].join('\n');
 });
 
 const changeLines = !previousRun
@@ -28,7 +32,11 @@ const facts = {
   previous_run: previousRun,
   notable_changes: changes.map(c => c.message),
   by_country: Object.fromEntries(countries.map(c => [c, brands.filter(b => b.country === c)
-    .map(b => ({ brand: b.brand, active: b.activeAds, new: b.newAds, text: b.textAds, image: b.imageAds, video: b.videoAds }))])),
+    .map(b => ({ brand: b.brand, active: b.activeAds, new: b.newAds, shown_range: [b.shownMin, b.shownMax],
+      text: b.textAds, image: b.imageAds, video: b.videoAds,
+      surfaces: Object.fromEntries(b.surfaces.map(x => [x.name, x.ads])) }))])),
+  notes: 'shown_range = how often the active ads have been shown so far in that country (Google gives a range, not an exact number). ' +
+    'An ad can run on several surfaces, so surface counts can add up to more than the active ads.',
 };
 
 return [{ json: {

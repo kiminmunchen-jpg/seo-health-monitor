@@ -1,2 +1,2 @@
-run_id,period_days,brand,country,active_ads,new_ads,text_ads,image_ads,video_ads
-example,7,Example,DE,10,2,8,1,1
+run_id,period_days,brand,country,active_ads,new_ads,text_ads,image_ads,video_ads,shown_min,shown_max,surfaces
+example,7,Example,DE,10,2,8,1,1,1000,5000,Search:8|YouTube:2

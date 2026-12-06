@@ -12,5 +12,8 @@ return brands.map(b => ({
     text_ads: b.textAds,
     image_ads: b.imageAds,
     video_ads: b.videoAds,
+    shown_min: b.shownMin,
+    shown_max: b.shownMax,
+    surfaces: b.surfaces.map(x => `${x.name}:${x.ads}`).join('|'),
   },
 }));
