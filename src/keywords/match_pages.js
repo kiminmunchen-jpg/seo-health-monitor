@@ -46,6 +46,8 @@ const SYNONYMS = {
   luxusautos: ['luxusautos', 'luxusauto', 'luxus', 'luxuswagen'],
   cabrio: ['cabrio', 'cabriolet', 'cabrios'],
   langzeitmiete: ['langzeitmiete', 'langzeit', 'langzeitmieten'],
+  abo: ['abo', 'autoabo', 'plus'], // SIXT+ is the car subscription
+  versicherung: ['versicherung', 'vollkasko', 'schutzpaket', 'schutzpakete', 'haftpflicht', 'haftungsreduzierung'],
 };
 const CANON = {};
 for (const [canon, list] of Object.entries(SYNONYMS)) for (const w of list) CANON[w] = canon;
@@ -55,7 +57,9 @@ const VEHICLES = ['cabrio', 'sportwagen', 'luxusautos', 'kombi', 'kleinbus', 'pi
   'kleinwagen', 'economy', 'automatik', 'suv', 'allrad', 'diesel', 'limousine'];
 // Special services and sections: only when the keywords ask for them
 const MODIFIERS = ['privat', 'business', 'firmen', 'share', 'ride', 'chauffeur', 'flughafentransfer', 'stundenweise', 'wochenende',
-  'partners', 'reisebueros', 'plus', 'plusfunnel', 'betafunnel', 'damage', 'payment', 'vulnerability', 'karriere', 'jobs'];
+  'partners', 'reisebueros', 'abo', 'plusfunnel', 'betafunnel', 'damage', 'payment', 'vulnerability', 'karriere', 'jobs',
+  // fleet and model pages, and rental products with their own pages
+  'flotte', 'langzeitmiete', 'einwegmiete', 'delivery', 'zustellung'];
 const COUNTRIES = new Set(['deutschland', 'oesterreich', 'schweiz', 'spanien', 'frankreich', 'italien', 'portugal', 'niederlande',
   'belgien', 'griechenland', 'kroatien', 'tuerkei', 'england', 'grossbritannien', 'irland', 'usa', 'polen', 'tschechien',
   'daenemark', 'schweden', 'norwegen', 'ungarn', 'luxemburg', 'malta', 'zypern']);
@@ -66,25 +70,34 @@ const rawWords = s => { let t = fold(s); for (const [re, to] of PHRASES) t = t.r
 const words = s => rawWords(s).filter(w => w.length > 1 && !STOP.has(w)).map(w => CANON[w] || w);
 const path = url => String(url).replace(/^https?:\/\/[^\/]+/i, '').replace(/[?#].*$/, '');
 
-// A URL word matches a keyword word if equal, or if one contains the other (German compounds: mietwagen / mietwagenleitfaden)
-const matches = (kw, uw) => kw === uw || (kw.length >= 5 && uw.includes(kw)) || (uw.length >= 5 && kw.includes(uw));
+// A URL word matches a keyword word if equal, or if the URL word is a compound of it (mietwagen / mietwagenleitfaden).
+// The other way round only for long parts: "versicherung" in "mietwagenversicherung" counts, but "service" in
+// "kundenservice" doesn't (a delivery-service page is not customer service).
+const matches = (kw, uw) => kw === uw || (kw.length >= 5 && uw.includes(kw)) || (uw.length >= 8 && kw.includes(uw));
 const hasWord = (list, w) => list.some(u => matches(w, u));
 
 // ---------- Places, learned from the site's own location pages (/mietwagen/<country>/<city>/, /lkw/<city>/, ...) ----------
 const PLACE_NOT = new Set(['flughafen', 'hauptbahnhof', 'bahnhof', 'stadt', 'city', 'zentrum', 'innenstadt', 'mietwagen', 'lkw', 'flotte']);
 const placeWords = new Set(COUNTRIES);
+// /mietwagen/<country>/<city>/ is the site's own location tree: its first level is always a country
+const countries = new Set(COUNTRIES);
+for (const url of pages) {
+  const m = path(url).match(/^\/mietwagen\/([^\/]+)\/[^\/]+/i);
+  if (m && !/mieten|vermietung/i.test(m[1])) for (const w of words(m[1])) countries.add(w);
+}
 for (const url of pages) {
   const m = path(url).match(/^\/(mietwagen|lkw|lkw-vermietung|[a-z]+-mieten)\/([^\/]+)(?:\/([^\/]+))?/i);
   if (!m) continue;
   const [, section, seg1, seg2] = m;
-  const isCountry = words(seg1).some(w => COUNTRIES.has(w));
+  const isCountry = words(seg1).some(w => countries.has(w));
   // /mietwagen/<country>/<city>/, /cabrio-mieten/<country>/<city>/, and /lkw/<city> (no country level)
-  const segs = isCountry ? [seg2] : (/^lkw/i.test(section) && !seg2 ? [seg1] : []);
+  const segs = isCountry ? [seg1, seg2] : (/^lkw/i.test(section) && !seg2 ? [seg1] : []);
   for (const seg of segs) {
     if (!seg || /mieten|vermietung/i.test(seg)) continue;
     for (const w of words(seg)) if (!PLACE_NOT.has(w) && !VEHICLES.includes(w) && !/^\d+$/.test(w)) placeWords.add(w);
   }
 }
+for (const c of countries) COUNTRIES.add(c);
 // The most specific place in a URL: its last path segment that names a place
 const pagePlace = url => {
   const segs = path(url).split('/').filter(Boolean).map(words).filter(ws => ws.some(w => placeWords.has(w)));
@@ -118,16 +131,18 @@ for (const c of inputClusters) {
 
 // ---------- Score ----------
 const pageInfo = pages.map(url => {
-  const all = words(path(url));
+  // "/help-center/app/articles/..." is the help center's app section, not a page about the app
+  const all = words(path(url).replace(/^\/help-center\/app\//i, '/help-center/'));
   return { url, words: all.filter(w => !GENERIC_URL.has(w)), all, place: pagePlace(url), content: CONTENT_SECTION.test(url) };
 });
 
 // How distinctive a word is: words used in many clusters ("mietwagen") say little; words in one cluster ("nizza") a lot
 const clusterWords = clusters.map(c => new Set(c.keywords.flatMap(words)));
-const idf = w => Math.log(1 + clusters.length / Math.max(1, clusterWords.filter(set => set.has(w)).length));
+const share = w => clusterWords.filter(set => set.has(w)).length / Math.max(1, clusters.length);
+const idf = w => Math.log(1 + 1 / Math.max(share(w), 1 / Math.max(1, clusters.length)));
 
 function score(c, p, ctx) {
-  const { weighted, total, anchors, allWords, places, vehicles, informational } = ctx;
+  const { weighted, total, anchors, allWords, places, vehicles, informational, keywordWords } = ctx;
   if (!p.words.length) return null;
   // Rule 1: special services only when asked for
   if (MODIFIERS.some(mod => p.all.some(u => u === mod || (mod.length >= 5 && u.includes(mod))) && !allWords.some(w => w.includes(mod)))) return null;
@@ -144,7 +159,14 @@ function score(c, p, ctx) {
   // Rule 4: at least one distinctive word (or the place) must be in the URL
   if (!anchors.some(a => hasWord(p.words, a)) && !(places.length && p.place)) return null;
 
-  const coverage = weighted.filter(([w]) => hasWord(p.words, w)).reduce((s, [, n]) => s + n, 0) / total;
+  // Coverage: half for the cluster's main words overall, half for the best-covered single keyword
+  // ("mietwagen ab 18" and "fahrer unter 25" say the same thing in different words)
+  const overall = weighted.filter(([w]) => hasWord(p.words, w)).reduce((s, [, n]) => s + n, 0) / total;
+  const perKeyword = Math.max(...keywordWords.map(ws => {
+    const all = ws.reduce((s, w) => s + idf(w), 0);
+    return all ? ws.filter(w => hasWord(p.words, w)).reduce((s, w) => s + idf(w), 0) / all : 0;
+  }));
+  const coverage = 0.5 * overall + 0.5 * perKeyword;
   const precision = p.words.filter(u => allWords.some(w => matches(w, u))).length / p.words.length;
   // Prefer shorter (more specific) URLs when scores tie
   // Informational clusters lean towards guides and help articles
@@ -161,10 +183,12 @@ const matched = clusters.map(c => {
   const ctx = {
     weighted, total, allWords,
     // Distinctive words: close to the most distinctive one
-    anchors: weighted.filter(([, n]) => weighted.length && n >= weighted[0][1] * 0.6).map(([w]) => w),
+    // Distinctive words: close to the most distinctive one, and not shared by half the clusters ("mietwagen")
+    anchors: weighted.filter(([w, n], i) => n >= weighted[0][1] * 0.6 && (i === 0 || share(w) < 0.5)).map(([w]) => w),
     places: [...new Set(c.keywords.flatMap(keywordPlaces))],
     vehicles: VEHICLES.filter(v => allWords.includes(v)),
     informational: c.intent === 'informational',
+    keywordWords: c.keywords.map(k => [...new Set(words(k))]),
   };
   const informational = ctx.informational;
 
@@ -179,19 +203,21 @@ const matched = clusters.map(c => {
     }
   }
   // A landing page wins; a help or guide article only stands in when no landing page fits
-  let best = landing;
+  const useArticle = landing.score < MIN_SCORE && article.score > landing.score;
+  const best = useArticle ? article : landing;
   let check = '';
-  if (landing.score < MIN_SCORE && article.score >= MIN_SCORE) {
-    best = article;
-    check = 'Only a help or guide article covers this – no landing page found';
-  }
   const rounded = Math.round(best.score * 100) / 100;
   let suggestedPage = null;
   let gap = false;
   if (c.name === 'unclustered') check = '';
   else if (!pages.length) check = 'No pages given to compare';
-  else if (best.score >= MIN_SCORE) { suggestedPage = best.url; check = check || 'Good match'; }
-  else if (best.score >= WEAK_SCORE) { suggestedPage = best.url; check = 'Weak match – please review'; }
+  else if (best.score >= MIN_SCORE) {
+    suggestedPage = best.url;
+    check = useArticle ? 'Only a help or guide article covers this – no landing page found' : 'Good match';
+  } else if (best.score >= WEAK_SCORE) {
+    suggestedPage = best.url;
+    check = useArticle ? 'Weak match, and only a help or guide article – please review' : 'Weak match – please review';
+  }
   else { gap = true; check = `No fitting page among ${pages.length} URLs – possible content gap`; }
 
   return { ...c, topWords: weighted.map(([w]) => w), suggestedPage, matchScore: rounded, gap, pageCheck: check };

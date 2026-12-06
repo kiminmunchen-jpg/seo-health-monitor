@@ -5,7 +5,7 @@ Put keywords in the same group only if ONE page could rank for all of them: the 
 Keep these apart, each in its own group:
 - Different places: a city, an airport and a station are three groups. Two countries are two groups ("maut frankreich" and "vignette slowenien" are separate).
 - Different vehicle types that usually have their own page: car, van or truck, electric car, convertible, sports car, luxury car, minibus.
-- Different conditions or topics: payment (credit or debit card), driver age, deposit, insurance, tolls, one-way rental, long-term rental.
+- Different conditions or topics: payment (credit or debit card), driver age, deposit, insurance, tolls, one-way rental, long-term rental, car subscription ("auto abo" is a subscription product, not long-term rental).
 - Different brand needs: the app, the hotline and a branch's opening hours are separate.
 Synonyms belong together: "lkw mieten" and "umzugstransporter mieten"; "mietwagen" and "auto mieten" and "autovermietung".
 

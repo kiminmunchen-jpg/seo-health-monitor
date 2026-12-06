@@ -119,7 +119,12 @@ const { createRunner, fakeWeb } = require('./harness');
     '/help-center/articles/mietwagen-ohne-kreditkarte/', '/mietwagen/spanien/mallorca/', '/mietwagen/spanien/mallorca/privatflughafen-mallorca/',
     '/mietwagen/spanien/palma-de-mallorca/flughafen-palma-de-mallorca/', '/mietwagen/oesterreich/', '/mietwagen/schweiz/',
     '/mietwagenleitfaden/mietwagen-maut/europa/oesterreich/', '/mietwagenleitfaden/mietwagen-maut/europa/schweiz/',
-    '/sportwagen-mieten/', '/luxusautos/', '/app/', '/ride/muenchen/', '/share/'].map(p => S + p);
+    '/sportwagen-mieten/', '/luxusautos/', '/app/', '/ride/muenchen/', '/share/',
+    // From the second real run
+    '/mietwagen/estland/tallinn/', '/mietwagen/estland/tallinn/tallinn-delivery-service/', '/langzeitmiete/muenchen/',
+    '/lkw/deutschland/muenchen/', '/mietwagen-ab-18-jahren/', '/help-center/articles/vollkasko/',
+    '/help-center/app/articles/ohne-selbstbeteiligung/', '/help-center/articles/was-ist-der-unterschied-zwischen-einer-debit-und-kreditkartenkaution/',
+    '/help-center/articles/mietwagen-ohne-kreditkarte/', '/mietwagenservices/einwegmiete/'].map(p => S + p);
   const clusters = [
     ['e-auto berlin', 'local', ['e auto mieten berlin']],
     ['van rental', 'transactional', ['transporter mieten', 'umzugswagen mieten']],
@@ -134,6 +139,10 @@ const { createRunner, fakeWeb } = require('./harness');
     ['sports cars', 'transactional', ['sportwagen mieten', 'porsche mieten']],
     ['munich branch', 'local', ['sixt öffnungszeiten münchen']],
     ['munich', 'transactional', ['mietwagen münchen', 'auto mieten münchen']],
+    ['customer service', 'navigational', ['sixt kundenservice']],
+    ['age', 'commercial', ['mietwagen ab 18', 'mietwagen fahrer unter 25']],
+    ['insurance explained', 'informational', ['mietwagen versicherung erklärt']],
+    ['full cover', 'commercial', ['vollkasko ohne selbstbeteiligung mietwagen']],
   ].map(([name, intent, keywords]) => ({ name, intent, keywords }));
   await run(null, 'Prepare keywords', [{ json: { pages } }], { code: 'return $input.all();' });
   const out = (await run('keywords/match_pages.js', 'Match pages', [{ json: { clusters, problems: [] } }]))[0].json;
@@ -155,7 +164,13 @@ const { createRunner, fakeWeb } = require('./harness');
   assert.strictEqual(page('sports cars'), '/sportwagen-mieten/');
   assert.strictEqual(page('munich branch'), '/mietwagen/deutschland/muenchen/', 'not the ride or truck page');
   assert.strictEqual(page('munich'), '/mietwagen/deutschland/muenchen/');
-  assert.ok(out.clusters.every(c => !c.gap), 'none of these is a content gap');
+  assert.strictEqual(page('customer service'), '', 'never the Tallinn delivery-service page');
+  assert.ok(!page('munich branch').includes('langzeitmiete'), 'opening hours are not long-term rental');
+  assert.strictEqual(page('age'), '/mietwagen-ab-18-jahren/');
+  assert.strictEqual(page('insurance explained'), '/help-center/articles/vollkasko/');
+  assert.strictEqual(page('full cover'), '/help-center/app/articles/ohne-selbstbeteiligung/');
+  assert.strictEqual(page('payment'), '/help-center/articles/mietwagen-ohne-kreditkarte/');
+  assert.ok(out.clusters.filter(c => c.name !== 'customer service').every(c => !c.gap), 'none of the others is a content gap');
   }
 
   console.log('\nKeyword clustering: all tests passed.');
