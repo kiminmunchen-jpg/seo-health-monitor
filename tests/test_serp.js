@@ -117,6 +117,14 @@ async function runWeek(answers, history) {
     assert.ok(w4.summary.message.includes('2 results came as Google redirect links'));
     assert.strictEqual(w4.picked[0].body[0].resolve_goto_urls, true);
   }
+  // Real full run (6 Dec): app-store mirrors are not SIXT
+  {
+    const p5 = { status_code: 20000, tasks: [{ status_code: 20000, cost: 0.002, result: [{ check_url: 'https://www.google.de/search?q=sixt+app', items: [
+      org(1, 'sixt.de.aptoide.com'), org(2, 'sixt.en.download.it'), org(3, 'car-rental.sixt.com'), org(4, 'www.sixt.co.uk'), org(5, 'mietwagen.check24.de')] }] }] };
+    const w5 = await runWeek([p5], []);
+    assert.deepStrictEqual(w5.cmp.results[0].positions, { SIXT: 3, Check24: 5 });
+    assert.ok(w5.summary.report.includes('as fetched: https://www.google.de/search?q=sixt+app'));
+  }
   console.log(w2.summary.message);
   console.log('\n' + w2.summary.report);
   console.log('\nSERP watch: all tests passed.');

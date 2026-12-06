@@ -48,7 +48,8 @@ const report = [
   `AI OVERVIEW on ${ai.length} of ${n} keywords; ${us} cited in ${aiCited.length}`,
   `GOOGLE RANKS ANOTHER ${us} PAGE THAN SUGGESTED: ${wrongPage.map(r => `${r.keyword} → ${r.ourUrl}`).join('; ') || '–'}`,
   ...(failed.length ? ['', `FAILED (${failed.length}): ${failed.slice(0, 5).map(f => `${f.keyword}: ${f.reason}`).join('; ')}`] : []),
-  '', 'PER KEYWORD (for checking)', ...results.map(r => `  ${r.keyword}: ${r.organicCount} organic [${r.topDomains}] · features: ${r.features}`),
+  '', 'PER KEYWORD (for checking)', ...results.map(r => `  ${r.keyword}: ${r.organicCount} organic [${r.topDomains}] · features: ${r.features}` +
+    (r.checkUrl ? `\n    as fetched: ${r.checkUrl}` : '')),
   `Cost: $${cost} (DataForSEO)${skipped ? `; ${skipped} keywords over the limit were skipped` : ''}`,
 ].join('\n');
 

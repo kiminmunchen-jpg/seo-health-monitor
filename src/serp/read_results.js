@@ -6,7 +6,14 @@ const asked = $('Pick keywords').all().map(item => item.json);
 const responses = $input.all().map(item => item.json);
 
 const matchers = settings.brands.map(b => ({ ...b, re: new RegExp(b.domain, 'i') }));
-const brandOf = domain => (matchers.find(m => m.re.test(String(domain || ''))) || {}).brand || null;
+// Brands are matched on the registrable domain only ("car-rental.sixt.com" → sixt.com), so app stores and
+// download sites like "sixt.de.aptoide.com" or "sixt.en.download.it" don't count as SIXT
+const TWO_PART = /\.(co|com|org|net|gov|ac)\.[a-z]{2}$/i;
+const registrable = domain => {
+  const parts = String(domain || '').toLowerCase().replace(/^www\./, '').split('.').filter(Boolean);
+  return parts.slice(TWO_PART.test(parts.join('.')) ? -3 : -2).join('.');
+};
+const brandOf = domain => (matchers.find(m => m.re.test(registrable(domain))) || {}).brand || null;
 // Since late 2026 Google links organic results through google.com/goto redirects. DataForSEO resolves most of them
 // (resolve_goto_urls), but not always: then "domain" is google.com and the real site is only in the breadcrumb
 // ("https://www.sixt.de › mietwagen › ..."). Use that, and treat the URL as unknown.
@@ -40,6 +47,8 @@ asked.forEach((a, i) => {
     return;
   }
   const items = (task.result || [])[0]?.items || [];
+  // DataForSEO's link to the results page exactly as it was fetched, to compare with your own Google search
+  const checkUrl = (task.result || [])[0]?.check_url || '';
   // Organic results in page order. The position is DataForSEO's rank_group; if that is missing, the order on the page.
   const organic = items.filter(x => x.type === 'organic')
     .map((o, i) => ({ ...o, pos: Number(o.rank_group) || i + 1, ...siteOf(o) }))
@@ -78,6 +87,7 @@ asked.forEach((a, i) => {
     matchesSuggestion: ours && ours.url && a.suggestedPage ? (clean(ours.url) === clean(a.suggestedPage) ? 'yes' : 'no') : '',
     unresolved: organic.filter(o => !o.resolved).length,
     organicCount: organic.length,
+    checkUrl,
     features: Object.entries(types).map(([t, c]) => `${t}:${c}`).join(', '),
     topDomains: organic.slice(0, 10).map(o => `${o.pos}. ${String(o.domain).replace(/^www\./, '')}`).join(' | '),
   });
