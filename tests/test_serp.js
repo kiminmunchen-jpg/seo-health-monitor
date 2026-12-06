@@ -144,6 +144,9 @@ async function runWeek(answers, history) {
     assert.ok(w6.summary.message.includes('2 keywords (+1 not counted)') === false && w6.summary.message.includes('1 keywords (+1 not counted)'));
     assert.strictEqual(w6.summary.visibility.find(b => b.brand === 'SIXT').top10, 1, 'the misread page is not counted');
     assert.strictEqual(w6.picked[0].body[0].resolve_goto_urls, false, 'breadcrumbs by default');
+    const brandPage = { status_code: 20000, tasks: [{ status_code: 20000, cost: 0.002, result: [{ items: [1, 2, 3, 4, 5].map(i => org(i, 'www.sixt.de')) }] }] };
+    const w7 = await runWeek([brandPage], []);
+    assert.strictEqual(w7.cmp.results[0].suspicious, '', 'SIXT 5 times for a SIXT search is normal');
   }
   console.log(w2.summary.message);
   console.log('\n' + w2.summary.report);

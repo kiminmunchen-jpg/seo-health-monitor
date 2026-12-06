@@ -64,7 +64,8 @@ asked.forEach((a, i) => {
   // read correctly (seen on 6 Dec: gelbeseiten.de 9 times for "sixt kundenservice"). Such keywords are flagged and
   // left out of share of voice, "not in top 10" and changes.
   const perDomain = {};
-  for (const o of organic) { const d = registrable(o.domain); perDomain[d] = (perDomain[d] || 0) + 1; }
+  // Tracked brands are left out: Google can show a brand's own site several times for its own searches ("sixt app")
+  for (const o of organic) { if (brandOf(o.domain)) continue; const d = registrable(o.domain); perDomain[d] = (perDomain[d] || 0) + 1; }
   const [topDomain, topCount] = Object.entries(perDomain).sort((x, y) => y[1] - x[1])[0] || ['', 0];
   const suspicious = topCount >= 4 ? `${topDomain} ${topCount} times in the top 10` : '';
   const types = {};
