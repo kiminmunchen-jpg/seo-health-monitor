@@ -5,7 +5,7 @@ const INTENTS = ['transactional', 'commercial', 'informational', 'navigational',
 const chunks = $('Prepare keywords').all().map(item => item.json);
 const answers = $input.all().map(item => item.json);
 
-const clusters = {}; // name -> { name, intents: {}, keywords: [] }
+const clusters = {}; // name -> { name, intents: {}, reason, keywords: [] }
 const problems = [];
 const used = new Set();
 
@@ -22,7 +22,9 @@ answers.forEach((answer, i) => {
   for (const c of parsed?.clusters || []) {
     const name = String(c.name || 'unnamed').trim().toLowerCase().replace(/\s+/g, ' ');
     const intent = INTENTS.includes(String(c.intent).toLowerCase()) ? String(c.intent).toLowerCase() : 'unknown';
-    clusters[name] = clusters[name] || { name, intents: {}, keywords: [] };
+    clusters[name] = clusters[name] || { name, intents: {}, reason: '', keywords: [] };
+    // The AI's short reason for the intent, kept so a person can check and disagree
+    if (!clusters[name].reason && c.reason) clusters[name].reason = String(c.reason).replace(/\s+/g, ' ').trim().slice(0, 160);
     for (const raw of c.keywords || []) {
       const k = String(raw).trim().toLowerCase().replace(/\s+/g, ' ');
       if (!allowed.has(k)) { problems.push(`The AI returned "${k}", which wasn't in the list; ignored`); continue; }
@@ -37,7 +39,7 @@ answers.forEach((answer, i) => {
 // Keywords the AI left out
 const missing = chunks.flatMap(c => c.keywords).filter(k => !used.has(k));
 if (missing.length) {
-  clusters['unclustered'] = { name: 'unclustered', intents: { unknown: missing.length }, keywords: missing };
+  clusters['unclustered'] = { name: 'unclustered', intents: { unknown: missing.length }, reason: '', keywords: missing };
   problems.push(`${missing.length} ${missing.length === 1 ? 'keyword wasn\'t' : 'keywords weren\'t'} assigned by the AI and ${missing.length === 1 ? 'is' : 'are'} listed as "unclustered"`);
 }
 
@@ -47,6 +49,7 @@ const result = Object.values(clusters)
   .map(c => ({
     name: c.name,
     intent: Object.entries(c.intents).sort((a, b) => b[1] - a[1])[0][0],
+    reason: c.reason,
     keywords: c.keywords,
   }))
   .sort((a, b) => b.keywords.length - a.keywords.length);

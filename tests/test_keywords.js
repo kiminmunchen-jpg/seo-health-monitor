@@ -95,7 +95,7 @@ const { createRunner, fakeWeb } = require('./harness');
   const sheetChunks = await run('keywords/prepare.js', 'Prepare keywords', [{ json: picked }], { helpers: web });
   assert.deepStrictEqual(sheetChunks[0].json.keywords, ['mietwagen münchen', 'mietwagen hamburg', 'sixt app']);
   const sheetAnswer = { output: JSON.stringify({ clusters: [
-    { name: 'car rental munich', intent: 'transactional', keywords: ['mietwagen münchen'] },
+    { name: 'car rental munich', intent: 'transactional', reason: 'Wants to book a car in Munich now', keywords: ['mietwagen münchen'] },
     { name: 'car rental hamburg', intent: 'transactional', keywords: ['mietwagen hamburg'] },
   ] }) };
   const sheetMerged = await run('keywords/merge_clusters.js', 'Check and merge clusters', [{ json: sheetAnswer }]);
@@ -104,7 +104,59 @@ const { createRunner, fakeWeb } = require('./harness');
   assert.deepStrictEqual(updates.map(u => u.Keyword), ['Mietwagen München', 'mietwagen hamburg'], 'original spelling kept; unclustered "sixt app" left for next run');
   assert.strictEqual(updates[0]['Suggested page'], 'https://www.sixt.de/mietwagen/deutschland/muenchen/');
   assert.strictEqual(updates[1]['Content gap'], 'TRUE');
-  assert.deepStrictEqual(Object.keys(updates[0]), ['Keyword', 'Cluster', 'Intent', 'Suggested page', 'Match score', 'Content gap', 'Clustered at (UTC)']);
+  assert.deepStrictEqual(Object.keys(updates[0]), ['Keyword', 'Cluster', 'Intent', 'Intent reason', 'Suggested page', 'Match score', 'Content gap', 'Page check', 'Clustered at (UTC)']);
+  assert.strictEqual(updates[0]['Intent reason'], 'Wants to book a car in Munich now');
+  assert.match(updates[1]['Page check'], /possible content gap/);
+
+  // ---------- Real problems from the first sheet run (6 Dec) ----------
+  {
+  const { run } = createRunner();
+  const S = 'https://www.sixt.de';
+  const pages = ['/mietwagen/deutschland/muenchen/', '/mietwagen/deutschland/muenchen/muenchen-flughafen/', '/mietwagen/deutschland/berlin/',
+    '/mietwagen/deutschland/berlin/berlin-hauptbahnhof/', '/cabrio-mieten/', '/cabrio-mieten/deutschland/berlin/', '/elektroauto-mieten/',
+    '/lkw/', '/lkw-mieten', '/lkw/muenchen', '/lkw/transporter-mieten-wochenende', '/mietwagenservices/lkw/transporter-stundenweise-mieten/',
+    '/flotte/lkw/citroen-mieten/', '/einwegmiete/', '/help-center/articles/wie-funktioniert-eine-einwegmiete-bei-sixt-in-deutschland/',
+    '/help-center/articles/mietwagen-ohne-kreditkarte/', '/mietwagen/spanien/mallorca/', '/mietwagen/spanien/mallorca/privatflughafen-mallorca/',
+    '/mietwagen/spanien/palma-de-mallorca/flughafen-palma-de-mallorca/', '/mietwagen/oesterreich/', '/mietwagen/schweiz/',
+    '/mietwagenleitfaden/mietwagen-maut/europa/oesterreich/', '/mietwagenleitfaden/mietwagen-maut/europa/schweiz/',
+    '/sportwagen-mieten/', '/luxusautos/', '/app/', '/ride/muenchen/', '/share/'].map(p => S + p);
+  const clusters = [
+    ['e-auto berlin', 'local', ['e auto mieten berlin']],
+    ['van rental', 'transactional', ['transporter mieten', 'umzugswagen mieten']],
+    ['van munich', 'transactional', ['transporter mieten münchen']],
+    ['truck 7.5t', 'transactional', ['lkw mieten 7 5 t']],
+    ['one way', 'transactional', ['einwegmiete auto']],
+    ['payment', 'commercial', ['mietwagen ohne kreditkarte', 'mietwagen mit debitkarte']],
+    ['mallorca airport', 'transactional', ['mietwagen mallorca flughafen']],
+    ['tolls', 'informational', ['mietwagen maut österreich', 'vignette mietwagen schweiz']],
+    ['app', 'navigational', ['sixt app']],
+    ['luxury', 'transactional', ['luxusauto mieten']],
+    ['sports cars', 'transactional', ['sportwagen mieten', 'porsche mieten']],
+    ['munich branch', 'local', ['sixt öffnungszeiten münchen']],
+    ['munich', 'transactional', ['mietwagen münchen', 'auto mieten münchen']],
+  ].map(([name, intent, keywords]) => ({ name, intent, keywords }));
+  await run(null, 'Prepare keywords', [{ json: { pages } }], { code: 'return $input.all();' });
+  const out = (await run('keywords/match_pages.js', 'Match pages', [{ json: { clusters, problems: [] } }]))[0].json;
+  const r = Object.fromEntries(out.clusters.map(c => [c.name, c]));
+  const page = n => (r[n].suggestedPage || '').replace(S, '');
+  assert.strictEqual(page('e-auto berlin'), '/elektroauto-mieten/', 'EV keyword never gets the cabrio page');
+  assert.strictEqual(r['e-auto berlin'].pageCheck, 'Weak match – please review', 'no Berlin EV page: flagged, not hidden');
+  assert.strictEqual(page('van rental'), '/lkw-mieten', 'transporter = umzugswagen = lkw: no false content gap');
+  assert.strictEqual(page('van munich'), '/lkw/muenchen');
+  assert.strictEqual(page('truck 7.5t'), '/lkw-mieten', 'the truck overview, not one model page');
+  assert.strictEqual(page('one way'), '/einwegmiete/');
+  assert.match(r['payment'].pageCheck, /Only a help or guide article/);
+  assert.strictEqual(page('mallorca airport'), '/mietwagen/spanien/palma-de-mallorca/flughafen-palma-de-mallorca/', 'never the private airport');
+  assert.strictEqual(page('tolls – österreich'), '/mietwagenleitfaden/mietwagen-maut/europa/oesterreich/');
+  assert.strictEqual(page('tolls – schweiz'), '/mietwagenleitfaden/mietwagen-maut/europa/schweiz/', 'Switzerland gets the Swiss page');
+  assert.ok(out.problems.some(p => p.includes('split')), 'the split is reported');
+  assert.strictEqual(page('app'), '/app/', 'brand word ignored');
+  assert.strictEqual(page('luxury'), '/luxusautos/');
+  assert.strictEqual(page('sports cars'), '/sportwagen-mieten/');
+  assert.strictEqual(page('munich branch'), '/mietwagen/deutschland/muenchen/', 'not the ride or truck page');
+  assert.strictEqual(page('munich'), '/mietwagen/deutschland/muenchen/');
+  assert.ok(out.clusters.every(c => !c.gap), 'none of these is a content gap');
+  }
 
   console.log('\nKeyword clustering: all tests passed.');
 })().catch(e => { console.error(e); process.exit(1); });

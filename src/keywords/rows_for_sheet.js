@@ -15,9 +15,11 @@ return sheetRows
       Keyword: r.original,
       Cluster: c.name,
       Intent: c.intent,
+      'Intent reason': c.reason || '',
       'Suggested page': c.suggestedPage || '',
       'Match score': c.matchScore,
       'Content gap': c.gap ? 'TRUE' : 'FALSE',
+      'Page check': c.pageCheck || '',
       'Clustered at (UTC)': clusteredAt,
     } };
   });

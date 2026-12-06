@@ -7,8 +7,11 @@ for (const c of clusters) byIntent[c.intent] = (byIntent[c.intent] || 0) + c.key
 const gaps = clusters.filter(c => c.gap);
 
 const lines = clusters.map(c =>
-  `• ${c.name} (${c.intent}, ${c.keywords.length} ${c.keywords.length === 1 ? 'keyword' : 'keywords'})\n    ${c.keywords.slice(0, 6).join(', ')}${c.keywords.length > 6 ? ', …' : ''}\n    ` +
-  (c.name === 'unclustered' ? '' : c.suggestedPage ? `→ ${c.suggestedPage} (match ${c.matchScore})` : pagesChecked ? `→ no matching page: possible content gap (best match ${c.matchScore})` : '→ no pages given to match against'));
+  `• ${c.name} (${c.intent}, ${c.keywords.length} ${c.keywords.length === 1 ? 'keyword' : 'keywords'})` +
+  (c.reason ? `\n    why ${c.intent}: ${c.reason}` : '') +
+  `\n    ${c.keywords.slice(0, 6).join(', ')}${c.keywords.length > 6 ? ', …' : ''}` +
+  (c.name === 'unclustered' ? '' : `\n    → ${c.suggestedPage ? `${c.suggestedPage} (match ${c.matchScore}) – ` : ''}${c.pageCheck}`));
+const review = clusters.filter(c => /Weak|Only a help/.test(c.pageCheck || ''));
 
 const report = [
   `Keyword clustering – market: ${first.market}`,
@@ -16,6 +19,7 @@ const report = [
   `Intent: ${Object.entries(byIntent).map(([k, v]) => `${k} ${v}`).join(', ')}`,
   `Pages compared: ${pagesChecked} from ${first.pagesSource}`,
   `Possible content gaps: ${gaps.length}${gaps.length ? ' – ' + gaps.map(g => g.name).join('; ') : ''}`,
+  `To review: ${review.length}${review.length ? ' – ' + review.map(g => g.name).join('; ') : ''}`,
   ...(problems.length ? ['', 'Notes:', ...problems.slice(0, 10).map(p => `- ${p}`)] : []),
   '', ...lines,
 ].join('\n');
