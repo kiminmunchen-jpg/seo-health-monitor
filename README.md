@@ -1,0 +1,129 @@
+# SEO Health Monitor
+
+An n8n workflow that checks a website for SEO regressions every morning and tells you **what changed since yesterday**.
+
+On large international sites, a single release can quietly add `noindex` to a template, break a redirect, point canonicals at the wrong market or leave hreflang without return tags. Nobody notices until traffic drops weeks later. This monitor catches those changes the day they happen, and stays quiet when nothing changed.
+
+It is read-only towards the website: it only downloads pages, politely (one request per second, a clear User-Agent).
+
+## What it checks
+
+| Check | How |
+|---|---|
+| Status code | 200 / redirect / 404 / 5xx / blocked (403, 429) / network failure |
+| Redirects | Not followed, so a 301 is reported as a 301 with its target (permanent vs temporary) |
+| noindex | In the HTML (`<meta name="robots">`, `googlebot`) **and** in the `X-Robots-Tag` HTTP header |
+| Canonical | Missing, duplicated, or pointing elsewhere. Flagged as a conflict for pages listed in the sitemap |
+| Title and H1 | Present in the raw HTML |
+| Hreflang codes | Valid language/region format, the common `en-UK` mistake (should be `en-GB`), duplicate codes, self-reference |
+| Hreflang return tags | For key pages, every alternate is fetched to check it returns 200, links back, and doesn't canonicalise elsewhere |
+| Changes | Every field compared with the last run; new and fixed problems listed separately |
+
+## How it works
+
+```mermaid
+flowchart LR
+    T[Daily schedule<br/>or manual run] --> S[Settings]
+    S --> H[(Load history<br/>seo_checks)]
+    H --> R[robots.txt] --> SM[Sitemap<br/>index aware]
+    SM --> P[Pages to check<br/>key pages + fixed sample]
+    P --> F[Fetch pages<br/>1 req/s, no redirects]
+    F --> C[Check page]
+    C --> HL[Hreflang<br/>return tags]
+    HL --> D[Find changes<br/>vs last run]
+    D --> W[(Save results)]
+    W --> SU[Summary]
+    SU -->|critical change| TG[Telegram alert]
+```
+
+**Sampling.** Large sites have millions of URLs, so the monitor checks a set of key pages plus a sample from the sitemap. Child sitemaps are picked evenly across the sitemap index, and pages evenly within each child sitemap, so every template is covered. The sample is deterministic: the same pages every run. A random sample would make yesterday and today incomparable.
+
+**History.** Every run is saved in an n8n Data Table (`seo_checks`). The next run loads the last one and reports only differences, so an alert means something actually changed.
+
+## Example
+
+Running against the [demo site](https://kiminmunchen-jpg.github.io/seo-health-monitor/demo/), which has deliberately broken pages:
+
+```
+SEO health check – 2026-12-06 14:37 UTC
+12 pages checked, 8 with problems
+
+🟠 [200] .../demo/
+    - ERROR: hreflang fr-FR → .../demo/fr/ has no return tag: it doesn't link back to this page
+🟢 [301] http://.../demo/
+    - INFO: Permanent redirect (301) to https://.../demo/
+🔴 [200] .../demo/locations/berlin/
+    - CRITICAL: Page is set to noindex (meta robots)
+🟠 [200] .../demo/locations/frankfurt/
+    - WARNING: Listed in the sitemap, but the canonical points to another URL: .../locations/munich/
+🟠 [200] .../demo/locations/hamburg/
+    - WARNING: No canonical tag
+    - WARNING: Missing <title>
+🟠 [200] .../demo/locations/leipzig/
+    - ERROR: Invalid hreflang region "en-UK" (the UK is GB, e.g. en-GB)
+🟢 [200] .../demo/locations/munich/
+```
+
+If the Munich page were then set to `noindex` and the French page fixed, the next run would start with the changes:
+
+```
+CHANGES
+2 change(s) since 2026-12-06 14:37 UTC:
+🔴 .../locations/munich/: Noindex changed: "false" → "true"
+🔵 .../demo/: Fixed – error: hreflang fr-FR → .../demo/fr/ has no return tag
+```
+
+## Quick start
+
+1. **Run n8n** (free, self-hosted) with Docker:
+   ```
+   docker volume create n8n_data
+   docker run -it --rm --name n8n -p 5678:5678 -v n8n_data:/home/node/.n8n docker.n8n.io/n8nio/n8n
+   ```
+   Open http://localhost:5678 and create your account.
+2. **Create the data table:** Data tables → Create → import [`data/seo_checks.csv`](data/seo_checks.csv). Keep the suggested types, but set `checked_at` to **String**. The example row is ignored.
+3. **Import the workflow:** new workflow → ⋯ → Import from file → [`workflows/seo-health-monitor.json`](workflows/seo-health-monitor.json).
+4. **Connect the table:** in *Load history* and *Save results*, choose `seo_checks`.
+5. **Run it:** Execute workflow, then open *Summary* → `report`. Run it twice to see change detection.
+6. **Optional, Telegram alerts:** create a bot with [@BotFather](https://t.me/BotFather), add the token in n8n as a Telegram credential, choose it in *Telegram alert* and replace `YOUR_CHAT_ID`. To find your chat ID, send your bot a message and open `https://api.telegram.org/bot<token>/getUpdates` in your own browser. Activate the workflow for the daily 06:00 run.
+
+To monitor your own site, edit the **Settings** node: `robotsUrl` (or `sitemapUrl`), `keyPages`, `sampleSize`, `maxChildSitemaps` and `notifyOn` (`critical`, `changes` or `always`).
+
+## Design decisions
+
+- **Rules, not AI, decide what is broken.** A `noindex` or a 404 is a fact, so deterministic checks are cheaper, faster and testable. AI is better used later for summarising or prioritising, never for deciding whether a check passed.
+- **Read-only and polite.** One request per second, a descriptive User-Agent, a handful of pages per run. A monitor must never become the incident.
+- **Don't follow redirects.** Following them hides exactly what you want to see: a page that started redirecting.
+- **Same sample every run.** Change detection needs comparable runs.
+- **Blocked is not broken.** A 403 or 429 is reported as "blocked or rate-limited", not as a broken page: bot protection on a CDN often blocks unknown clients.
+- **Alert on change, not on state.** Known problems are in the daily report; the alert fires only when something critical changes, to avoid alert fatigue.
+
+## Limitations
+
+- **Raw HTML only.** It doesn't execute JavaScript, so content added client-side is invisible (the H1 warning says so). A rendering check with Playwright is the next step.
+- **Parsing uses regular expressions,** because the n8n Code node runs in a sandbox without an HTML parser or even the `URL` class. Fine for these tags, not a general HTML parser.
+- **Compressed sitemaps (`.gz`) are skipped.**
+- **The demo site runs on GitHub Pages,** which can't send custom headers or redirects, so the `X-Robots-Tag` and redirect checks are covered by the unit tests instead.
+- **History grows by one row per page per run.** For long-term use, prune old runs or move storage to BigQuery.
+
+## Development
+
+The Code-node logic lives in [`src/`](src/) as plain JavaScript files; the workflow JSON is generated from them.
+
+```
+npm test                       # unit tests + a full run against the demo site files
+python3 build_workflow.py      # rebuild workflows/seo-health-monitor.json
+```
+
+The tests run each Code node outside n8n, chained like the workflow, with `URL` deliberately undefined to match the n8n sandbox.
+
+## Roadmap
+
+- Rendering check (raw vs rendered HTML) with Playwright for JavaScript-heavy templates
+- Join with Google Search Console data, to rank problems by clicks and impressions
+- AI summary of the day's changes for non-technical readers, grounded in the report
+- BigQuery storage for long-term history and dashboards
+
+## Credits
+
+Built by Kim Andersson as a portfolio project, with AI pair-programming (Claude). MIT licence.

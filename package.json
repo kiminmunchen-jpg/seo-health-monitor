@@ -1,0 +1,11 @@
+{
+  "name": "seo-health-monitor",
+  "version": "0.3.0",
+  "private": true,
+  "description": "n8n workflow that checks a website for SEO regressions and reports what changed since the last run",
+  "scripts": {
+    "test": "node tests/test_workflow.js && node tests/test_demo_site.js",
+    "build": "python3 build_workflow.py"
+  },
+  "license": "MIT"
+}

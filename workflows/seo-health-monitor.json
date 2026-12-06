@@ -1,0 +1,829 @@
+{
+  "name": "SEO Health Monitor",
+  "nodes": [
+    {
+      "id": "t1",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "t2",
+      "name": "Every day at 06:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "s1",
+      "name": "Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Settings — the only node you normally edit.\nconst settings = {\n  // Where to find pages. If sitemapUrl is empty, the sitemap is found through robots.txt,\n  // like a search engine does.\n  sitemapUrl: \"https://kiminmunchen-jpg.github.io/seo-health-monitor/demo/sitemap.xml\",\n  robotsUrl: \"\",\n  // Only use child sitemaps whose URL contains this text ('' = any)\n  sitemapFilter: '',\n  // Child sitemaps to open when the sitemap is an index. They are spread evenly across\n  // the index, so different templates (cities, airports, car types...) are all covered.\n  maxChildSitemaps: 5,\n  // Pages to sample in total, spread evenly across those sitemaps\n  sampleSize: 15,\n  // Pages that are always checked, whatever the sitemap says\n  keyPages: [\n    \"https://kiminmunchen-jpg.github.io/seo-health-monitor/demo/\",\n    \"https://kiminmunchen-jpg.github.io/seo-health-monitor/demo/de/\",\n    \"http://kiminmunchen-jpg.github.io/seo-health-monitor/demo/\",\n    \"https://kiminmunchen-jpg.github.io/seo-health-monitor/demo/missing-page/\"\n  ],\n  // Fetch the hreflang alternates of the key pages and check that they link back\n  checkHreflangReturnTags: true,\n  maxHreflangAlternates: 20,\n  // When to send a Telegram message: 'critical' (only critical changes), 'changes' (any change)\n  // or 'always' (every run)\n  notifyOn: 'critical',\n};\n\n// One id per run, so every row saved in this run can be grouped together\nreturn [{ json: { ...settings, runId: new Date().toISOString() } }];\n"
+      }
+    },
+    {
+      "id": "d1",
+      "name": "Load history",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        440,
+        100
+      ],
+      "alwaysOutputData": true,
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "h1",
+      "name": "Fetch robots.txt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        100
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "url": "={{ $('Settings').first().json.robotsUrl || $('Settings').first().json.sitemapUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "SEO-Health-Monitor/0.3 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "body"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "s2",
+      "name": "Read robots.txt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Read robots.txt — finds the \"Sitemap:\" lines and picks the sitemap to read.\n// If Settings has a sitemapUrl, that one is used and robots.txt is only informational.\nconst settings = $('Settings').first().json;\nif (settings.sitemapUrl) {\n  return [{ json: { sitemapUrl: settings.sitemapUrl, allSitemaps: [settings.sitemapUrl] } }];\n}\n\nconst res = $input.first().json;\nconst text = typeof res.body === 'string' ? res.body : (typeof res.data === 'string' ? res.data : '');\n\nconst sitemaps = text\n  .split(/\\r?\\n/)\n  .map(line => line.match(/^\\s*sitemap\\s*:\\s*(\\S+)/i))\n  .filter(Boolean)\n  .map(match => match[1]);\n\nconst candidates = sitemaps.filter(url => url.includes(settings.sitemapFilter || ''));\nif (candidates.length === 0) {\n  throw new Error(`No sitemap found in ${settings.robotsUrl} (status ${res.statusCode}). ` +\n    `Found: ${sitemaps.join(', ') || 'none'}`);\n}\n\nreturn [{ json: { sitemapUrl: candidates[0], allSitemaps: sitemaps } }];\n"
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Fetch sitemap",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        100
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "url": "={{ $json.sitemapUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "SEO-Health-Monitor/0.3 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "body"
+            }
+          },
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "s3",
+      "name": "Read sitemap",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Read sitemap — a sitemap is either a list of pages (<urlset>)\n// or an index that points to more sitemaps (<sitemapindex>).\nconst settings = $('Settings').first().json;\nconst res = $input.first().json;\nconst xml = typeof res.body === 'string' ? res.body : (typeof res.data === 'string' ? res.data : '');\n\n// Every <loc>...</loc> value in the file\nconst locs = (xml.match(/<loc>\\s*([^<]+?)\\s*<\\/loc>/gi) || [])\n  .map(tag => tag.replace(/<\\/?loc>/gi, '').trim().replace(/&amp;/g, '&'));\n\n// Pick n items spread evenly across a list (same picks every run, no randomness)\nfunction spread(list, n) {\n  const count = Math.min(n, list.length);\n  const picks = [];\n  for (let i = 0; i < count; i++) picks.push(list[Math.floor(i * list.length / count)]);\n  return picks;\n}\n\nif (/<sitemapindex\\b/i.test(xml)) {\n  // Skip compressed (.gz) sitemaps: the Code node can't unzip them\n  const usable = locs\n    .filter(url => !url.endsWith('.gz'))\n    .filter(url => url.includes(settings.sitemapFilter || ''));\n  const children = spread(usable, settings.maxChildSitemaps);\n  return [{ json: { isIndex: true, childSitemaps: children, pageUrls: [], sitemapsInIndex: locs.length } }];\n}\n\nreturn [{ json: { isIndex: false, childSitemaps: [], pageUrls: locs } }];\n"
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Is it a sitemap index?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "i1c",
+              "leftValue": "={{ $json.isIndex }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "s4",
+      "name": "Split child sitemaps",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        -60
+      ],
+      "parameters": {
+        "jsCode": "// One item per child sitemap, so \"Fetch child sitemaps\" downloads each of them.\nreturn $input.first().json.childSitemaps.map(url => ({ json: { url } }));\n"
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Fetch child sitemaps",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        -60
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "SEO-Health-Monitor/0.3 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "body"
+            }
+          },
+          "timeout": 15000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1000
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "s5",
+      "name": "Pages to check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Pages to check — key pages plus a sample from the sitemap(s).\n// Runs after either branch: child sitemaps (XML in the input) or a plain sitemap (URLs already read).\nconst settings = $('Settings').first().json;\n\nfunction locsIn(xml) {\n  return (xml.match(/<loc>\\s*([^<]+?)\\s*<\\/loc>/gi) || [])\n    .map(tag => tag.replace(/<\\/?loc>/gi, '').trim().replace(/&amp;/g, '&'));\n}\n\n// Pick n items spread evenly across a list (same picks every run, no randomness)\nfunction spread(list, n) {\n  const count = Math.min(n, list.length);\n  const picks = [];\n  for (let i = 0; i < count; i++) picks.push(list[Math.floor(i * list.length / count)]);\n  return picks;\n}\n\n// One group of URLs per sitemap, so every sitemap (= usually one template) gets its share\nconst groups = [];\nfor (const item of $input.all()) {\n  const res = item.json;\n  if (Array.isArray(res.pageUrls)) {\n    groups.push(res.pageUrls);                     // plain sitemap branch\n  } else {\n    const xml = typeof res.body === 'string' ? res.body : (typeof res.data === 'string' ? res.data : '');\n    groups.push(locsIn(xml));                      // one child sitemap\n  }\n}\nconst sorted = groups.map(g => [...new Set(g)].sort()).filter(g => g.length > 0);\n\n// Share the sample size across the sitemaps, spreading any remainder over the first ones\nconst sample = [];\nsorted.forEach((group, i) => {\n  const share = Math.floor(settings.sampleSize / sorted.length) + (i < settings.sampleSize % sorted.length ? 1 : 0);\n  sample.push(...spread(group, share));\n});\n\nconst sitemapSize = new Set(sorted.flat()).size;\nconst urls = [...new Set([...settings.keyPages, ...sample])];\nreturn urls.map(url => ({\n  json: { url, source: settings.keyPages.includes(url) ? 'key page' : 'sitemap sample', sitemapSize },\n}));\n"
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Fetch page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        100
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "SEO-Health-Monitor/0.3 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "body"
+            }
+          },
+          "timeout": 15000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1000
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "s6",
+      "name": "Check page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Check page — runs once for all items.\n// Input: one item per URL from the \"Fetch page\" HTTP Request node\n// (full response: statusCode, headers, body), in the same order as \"Pages to check\".\n// Output: one item per URL with the SEO checks and a list of issues.\n\nconst responses = $input.all();\nconst sources = $('Pages to check').all().map(item => item.json);\nconst urls = sources.map(item => item.url);\nconst checkedAt = new Date().toISOString();\n\n// Read all attributes of one HTML tag into an object, e.g. <meta name=\"robots\" content=\"noindex\">\nfunction attributes(tag) {\n  const attrs = {};\n  const pattern = /([a-zA-Z:-]+)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|([^\\s>]+))/g;\n  let match;\n  while ((match = pattern.exec(tag)) !== null) {\n    attrs[match[1].toLowerCase()] = (match[3] ?? match[4] ?? match[5] ?? '').trim();\n  }\n  return attrs;\n}\n\n// All tags of one type, e.g. every <meta ...> or <link ...> in the page\nfunction tags(html, name) {\n  return (html.match(new RegExp(`<${name}\\\\b[^>]*>`, 'gi')) || []).map(attributes);\n}\n\nfunction textOf(html, name) {\n  const match = html.match(new RegExp(`<${name}\\\\b[^>]*>([\\\\s\\\\S]*?)</${name}>`, 'i'));\n  if (!match) return null;\n  return match[1].replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();\n}\n\n// The n8n Code sandbox has no URL class, so we resolve and compare URLs ourselves.\n// origin(\"https://www.sixt.de/a/b?x=1\") -> \"https://www.sixt.de\"\nfunction origin(url) {\n  const match = String(url).match(/^(https?:\\/\\/[^\\/?#]+)/i);\n  return match ? match[1].toLowerCase() : '';\n}\n\n// Turn a link from the page (absolute, //host, /path or relative) into a full URL\nfunction resolve(href, base) {\n  href = String(href).trim().split('#')[0];\n  if (/^https?:\\/\\//i.test(href)) return href;\n  if (href.startsWith('//')) return base.split(':')[0] + ':' + href;\n  if (href.startsWith('/')) return origin(base) + href;\n  const folder = base.split('#')[0].split('?')[0].replace(/[^\\/]*$/, '');\n  return folder + href;\n}\n\n// Make URLs comparable: lowercase scheme and host, no #fragment, no trailing slash difference\nfunction normalise(url) {\n  const full = String(url).split('#')[0];\n  const host = origin(full);\n  const rest = host ? full.slice(host.length) : full;\n  return (host + rest).replace(/\\/$/, '');\n}\n\nconst results = responses.map((response, i) => {\n  const url = urls[i];\n  const res = response.json;\n  const issues = [];\n  const add = (severity, message) => issues.push({ severity, message });\n\n  // Network errors (DNS, timeout) arrive as an error object instead of a response\n  if (res.error || res.statusCode === undefined) {\n    add('critical', `Could not fetch page: ${res.error?.message || res.error || 'no response'}`);\n    return { json: { url, checkedAt, status: null, issues, issueCount: issues.length } };\n  }\n\n  const status = Number(res.statusCode);\n  const headers = Object.fromEntries(\n    Object.entries(res.headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)])\n  );\n  const html = typeof res.body === 'string' ? res.body : (typeof res.data === 'string' ? res.data : '');\n\n  // 1. Status code\n  let redirectTo = null;\n  if (status >= 500) add('critical', `Server error ${status}`);\n  else if (status === 404 || status === 410) add('error', `Page not found (${status})`);\n  else if (status === 403 || status === 429) add('warning', `Blocked or rate-limited (${status}) – bot protection may be stopping the check`);\n  else if (status >= 400) add('error', `Client error ${status}`);\n  else if (status >= 300) {\n    redirectTo = headers['location'] ? resolve(headers['location'], url) : null;\n    const permanent = status === 301 || status === 308;\n    add('info', `${permanent ? 'Permanent' : 'Temporary'} redirect (${status}) to ${redirectTo || 'unknown location'}`);\n  }\n\n  // The remaining checks only make sense for a page that loaded\n  let noindex = false;\n  let noindexSource = null;\n  let canonical = null;\n  let title = null;\n  let h1 = null;\n  let hreflang = [];\n\n  if (status === 200) {\n    // 2. noindex: meta robots tag or X-Robots-Tag header\n    const robotsMeta = tags(html, 'meta')\n      .filter(m => ['robots', 'googlebot'].includes((m.name || '').toLowerCase()))\n      .map(m => (m.content || '').toLowerCase());\n    const robotsHeader = (headers['x-robots-tag'] || '').toLowerCase();\n    if (robotsMeta.some(c => c.includes('noindex'))) { noindex = true; noindexSource = 'meta robots'; }\n    if (robotsHeader.includes('noindex')) { noindex = true; noindexSource = noindexSource ? 'meta robots + X-Robots-Tag' : 'X-Robots-Tag header'; }\n    if (noindex) add('critical', `Page is set to noindex (${noindexSource})`);\n\n    // 3. Canonical\n    const links = tags(html, 'link');\n    const canonicals = links.filter(l => (l.rel || '').toLowerCase() === 'canonical' && l.href);\n    if (canonicals.length === 0) add('warning', 'No canonical tag');\n    else {\n      canonical = resolve(canonicals[0].href, url);\n      if (canonicals.length > 1) add('warning', `${canonicals.length} canonical tags (should be one)`);\n      if (normalise(canonical) !== normalise(url)) {\n        // A sitemap should only list canonical URLs, so for sitemap pages this is a conflicting signal\n        if (sources[i]?.source === 'sitemap sample') add('warning', `Listed in the sitemap, but the canonical points to another URL: ${canonical}`);\n        else add('info', `Canonical points to another URL: ${canonical}`);\n      }\n    }\n\n    // 4. Title and H1\n    title = textOf(html, 'title');\n    h1 = textOf(html, 'h1');\n    if (!title) add('warning', 'Missing <title>');\n    if (!h1) add('warning', 'Missing <h1> in the HTML (it may be added later by JavaScript)');\n\n    // 5. Hreflang alternates (validated across pages in the next step)\n    hreflang = links\n      .filter(l => (l.rel || '').toLowerCase() === 'alternate' && l.hreflang && l.href)\n      .map(l => ({ lang: l.hreflang, href: resolve(l.href, url) }));\n    if (hreflang.length > 0 && !hreflang.some(h => normalise(h.href) === normalise(canonical || url))) {\n      add('warning', 'Hreflang set does not include this page itself (missing self-reference)');\n    }\n    // Codes: language (ISO 639-1), optional script, optional region (ISO 3166-1), or x-default\n    const validCode = /^(x-default|[a-z]{2,3}(-[a-z]{4})?(-([a-z]{2}|\\d{3}))?)$/i;\n    for (const h of hreflang) {\n      if (!validCode.test(h.lang)) add('error', `Invalid hreflang code \"${h.lang}\"`);\n      else if (/-uk$/i.test(h.lang)) add('error', `Invalid hreflang region \"${h.lang}\" (the UK is GB, e.g. en-GB)`);\n    }\n    const seen = {};\n    for (const h of hreflang) {\n      const code = h.lang.toLowerCase();\n      if (seen[code] && normalise(seen[code]) !== normalise(h.href)) add('warning', `Hreflang \"${h.lang}\" points to two different URLs`);\n      seen[code] = h.href;\n    }\n  }\n\n  return {\n    json: {\n      url,\n      checkedAt,\n      status,\n      redirectTo,\n      noindex,\n      canonical,\n      title,\n      h1,\n      hreflangCount: hreflang.length,\n      hreflang,\n      issues,\n      issueCount: issues.filter(x => x.severity !== 'info').length,\n    },\n  };\n});\n\nreturn results;\n"
+      }
+    },
+    {
+      "id": "s7",
+      "name": "Hreflang targets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Hreflang targets — the alternate-language URLs listed on the key pages.\n// Each one is fetched next, to check that it links back (a \"return tag\").\nconst settings = $('Settings').first().json;\nconst keyPages = new Set(settings.keyPages);\nconst pages = $('Check page').all().map(item => item.json);\n\nif (!settings.checkHreflangReturnTags) return [{ json: { skip: true } }];\n\nconst targets = {}; // alternate URL -> pages that point to it\nfor (const page of pages) {\n  if (!keyPages.has(page.url) || page.status !== 200) continue;\n  for (const alt of page.hreflang || []) {\n    if (alt.href.split('#')[0].replace(/\\/$/, '') === page.url.replace(/\\/$/, '')) continue; // the page itself\n    targets[alt.href] = targets[alt.href] || [];\n    targets[alt.href].push({ source: page.url, lang: alt.lang });\n  }\n}\n\nconst limited = Object.keys(targets).slice(0, settings.maxHreflangAlternates);\nif (limited.length === 0) return [{ json: { skip: true } }];\n\nreturn limited.map(url => ({ json: { url, referencedBy: targets[url], skip: false } }));\n"
+      }
+    },
+    {
+      "id": "i2",
+      "name": "Any alternates to check?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3080,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "i2c",
+              "leftValue": "={{ !$json.skip }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Fetch hreflang alternates",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3300,
+        -60
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "SEO-Health-Monitor/0.3 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "body"
+            }
+          },
+          "timeout": 15000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1000
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "s8",
+      "name": "Check hreflang",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3520,
+        -60
+      ],
+      "parameters": {
+        "jsCode": "// Check hreflang — for every alternate fetched, check that it works and links back.\n// Input: one fetched response per item of \"Hreflang targets\", in the same order.\n// Output: one item with the problems found, grouped by the key page they belong to.\nconst targets = $('Hreflang targets').all().map(item => item.json);\nconst responses = $input.all().map(item => item.json);\n\n// Same small HTML and URL helpers as in \"Check page\" (each Code node is self-contained)\nfunction attributes(tag) {\n  const attrs = {};\n  const pattern = /([a-zA-Z:-]+)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|([^\\s>]+))/g;\n  let match;\n  while ((match = pattern.exec(tag)) !== null) attrs[match[1].toLowerCase()] = (match[3] ?? match[4] ?? match[5] ?? '').trim();\n  return attrs;\n}\nconst tags = (html, name) => (html.match(new RegExp(`<${name}\\\\b[^>]*>`, 'gi')) || []).map(attributes);\nfunction origin(url) {\n  const match = String(url).match(/^(https?:\\/\\/[^\\/?#]+)/i);\n  return match ? match[1].toLowerCase() : '';\n}\nfunction resolve(href, base) {\n  href = String(href).trim().split('#')[0];\n  if (/^https?:\\/\\//i.test(href)) return href;\n  if (href.startsWith('//')) return base.split(':')[0] + ':' + href;\n  if (href.startsWith('/')) return origin(base) + href;\n  return base.split('#')[0].split('?')[0].replace(/[^\\/]*$/, '') + href;\n}\nfunction normalise(url) {\n  const full = String(url).split('#')[0];\n  const host = origin(full);\n  return (host + (host ? full.slice(host.length) : full)).replace(/\\/$/, '');\n}\n\nconst bySource = {};\nconst add = (source, severity, message) => (bySource[source] = bySource[source] || []).push({ severity, message });\n\ntargets.forEach((target, i) => {\n  const res = responses[i] || {};\n  for (const { source, lang } of target.referencedBy) {\n    const label = `hreflang ${lang} → ${target.url}`;\n    if (res.error || res.statusCode === undefined) {\n      add(source, 'warning', `${label}: could not fetch (${res.error?.message || 'no response'})`);\n      continue;\n    }\n    const status = Number(res.statusCode);\n    if (status !== 200) {\n      add(source, 'error', `${label} returns ${status}; hreflang must point to a page that returns 200`);\n      continue;\n    }\n    const html = typeof res.body === 'string' ? res.body : (typeof res.data === 'string' ? res.data : '');\n    const links = tags(html, 'link');\n    const backLinks = links\n      .filter(l => (l.rel || '').toLowerCase() === 'alternate' && l.hreflang && l.href)\n      .map(l => normalise(resolve(l.href, target.url)));\n    if (!backLinks.includes(normalise(source))) {\n      add(source, 'error', `${label} has no return tag: it doesn't link back to this page`);\n    }\n    const canonicalTag = links.find(l => (l.rel || '').toLowerCase() === 'canonical' && l.href);\n    if (canonicalTag && normalise(resolve(canonicalTag.href, target.url)) !== normalise(target.url)) {\n      add(source, 'warning', `${label} has a canonical to another URL, so Google may ignore this alternate`);\n    }\n  }\n});\n\nreturn [{ json: { alternatesChecked: targets.length, bySource } }];\n"
+      }
+    },
+    {
+      "id": "s9",
+      "name": "Find changes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3740,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Find changes — compares this run with the last saved run in the seo_checks data table.\n// Runs after the hreflang branch (or straight after it is skipped), so it reads \"Check page\" by name.\nconst settings = $('Settings').first().json;\nconst current = $('Check page').all().map(item => item.json);\n\n// Add the hreflang return-tag problems to the key pages they belong to.\n// \"Check hreflang\" doesn't run when there are no alternates to check, so this is optional.\nlet hreflangIssues = {};\ntry { hreflangIssues = $('Check hreflang').first().json.bySource || {}; } catch (e) { /* skipped this run */ }\nfor (const page of current) {\n  const extra = hreflangIssues[page.url] || [];\n  if (extra.length) {\n    page.issues = [...page.issues, ...extra];\n    page.issueCount = page.issues.filter(x => x.severity !== 'info').length;\n  }\n}\n\n// History rows (Load history outputs one empty item when the table is empty)\nconst history = $('Load history').all()\n  .map(item => item.json)\n  .filter(row => row.url && row.run_id && row.run_id !== 'example' && row.run_id !== settings.runId);\n\n// The last run = the highest run_id (run ids are ISO timestamps, so they sort by time)\nconst lastRunId = history.reduce((max, row) => (row.run_id > max ? row.run_id : max), '');\nconst previous = {};\nfor (const row of history.filter(r => r.run_id === lastRunId)) previous[row.url] = row;\n\n// Fields we compare, how to label them, and how serious a change is\nconst fields = [\n  ['status', 'Status'],\n  ['redirect_to', 'Redirect target'],\n  ['noindex', 'Noindex'],\n  ['canonical', 'Canonical'],\n  ['title', 'Title'],\n  ['h1', 'H1'],\n  ['hreflang_count', 'Hreflang links'],\n];\nconst asText = v => (v === null || v === undefined ? '' : String(v));\n\nfunction severityOf(field, before, after) {\n  if (field === 'status' && Number(after) >= 400) return 'critical';\n  if (field === 'status' && after === null) return 'critical';\n  if (field === 'noindex' && after === true) return 'critical';\n  if (field === 'canonical' || field === 'status' || field === 'redirect_to' || field === 'hreflang_count') return 'warning';\n  return 'info';\n}\n\nreturn current.map(page => {\n  // Same names as the data table columns, so this row can be saved as it is\n  const row = {\n    status: page.status,\n    redirect_to: page.redirectTo || '',\n    noindex: page.noindex,\n    canonical: page.canonical || '',\n    title: page.title || '',\n    h1: page.h1 || '',\n    hreflang_count: page.hreflangCount || 0,\n  };\n\n  const before = previous[page.url];\n  const changes = [];\n  if (!lastRunId) {\n    // First run ever: nothing to compare with\n  } else if (!before) {\n    changes.push({ severity: 'info', message: 'New page in the check (no history yet)' });\n  } else {\n    for (const [field, label] of fields) {\n      const a = asText(before[field]);\n      const b = asText(row[field]);\n      if (a !== b) {\n        changes.push({\n          severity: severityOf(field, before[field], row[field]),\n          message: `${label} changed: \"${a || '(empty)'}\" → \"${b || '(empty)'}\"`,\n        });\n      }\n    }\n    // Problems that are new since the last run, and problems that were fixed\n    const asList = text => String(text || '').split(' | ').filter(Boolean);\n    const previousProblems = new Set(asList(before.issues));\n    const now = page.issues.filter(i => i.severity !== 'info').map(i => `${i.severity}: ${i.message}`);\n    const level = { critical: 'critical', error: 'warning', warning: 'info' };\n    // Skip problems already explained by a field change above (e.g. noindex, status)\n    const changed = new Set(changes.map(c => c.message.split(' changed')[0]));\n    const explained = text =>\n      (changed.has('Noindex') && /noindex/i.test(text)) ||\n      (changed.has('Status') && /(not found|server error|client error|blocked|could not fetch)/i.test(text)) ||\n      (changed.has('Canonical') && /canonical/i.test(text) && !/hreflang/i.test(text)) ||\n      (changed.has('Title') && /<title>/.test(text)) ||\n      (changed.has('H1') && /<h1>/.test(text));\n    for (const text of now) {\n      if (!previousProblems.has(text) && !explained(text)) changes.push({ severity: level[text.split(':')[0]] || 'info', message: `New problem – ${text}` });\n    }\n    for (const text of previousProblems) {\n      if (!text.startsWith('info:') && !now.includes(text)) changes.push({ severity: 'info', message: `Fixed – ${text}` });\n    }\n  }\n\n  return { json: { ...page, row, changes, previousRunId: lastRunId || null } };\n});\n"
+      }
+    },
+    {
+      "id": "s10",
+      "name": "Prepare rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3960,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Prepare rows — exactly the columns of the seo_checks data table, nothing else.\nconst settings = $('Settings').first().json;\n\nreturn $input.all().map(item => {\n  const page = item.json;\n  return {\n    json: {\n      run_id: settings.runId,\n      checked_at: page.checkedAt,\n      url: page.url,\n      ...page.row,\n      issues: page.issues.map(i => `${i.severity}: ${i.message}`).join(' | '),\n      issue_count: page.issueCount,\n    },\n  };\n});\n"
+      }
+    },
+    {
+      "id": "d2",
+      "name": "Save results",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        4180,
+        100
+      ],
+      "parameters": {
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "s11",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4400,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Summary — runs once for all items.\n// Counts pages and problems, lists what changed since the last run, then every page.\nconst SOURCE = 'Find changes';\nconst pages = $(SOURCE).all().map(item => item.json);\nconst counts = { critical: 0, error: 0, warning: 0, info: 0 };\nconst pageLines = [];\nconst changeLines = [];\n\nfor (const page of pages) {\n  for (const issue of page.issues) counts[issue.severity] = (counts[issue.severity] || 0) + 1;\n\n  const label = page.status === null ? 'FAILED' : page.status;\n  const problems = page.issues.filter(i => i.severity !== 'info');\n  const icon = problems.some(i => i.severity === 'critical') ? '🔴' : problems.length > 0 ? '🟠' : '🟢';\n  pageLines.push(`${icon} [${label}] ${page.url}`);\n  for (const issue of page.issues) pageLines.push(`    - ${issue.severity.toUpperCase()}: ${issue.message}`);\n\n  for (const change of page.changes || []) {\n    if (change.message.startsWith('New page')) continue;\n    changeLines.push(`${change.severity === 'critical' ? '🔴' : change.severity === 'warning' ? '🟠' : '🔵'} ${page.url}: ${change.message}`);\n  }\n}\n\nconst previousRunId = pages[0]?.previousRunId;\nconst pagesWithProblems = pages.filter(p => p.issueCount > 0).length;\nconst criticalChanges = pages.flatMap(p => p.changes || []).filter(c => c.severity === 'critical').length;\n\nconst changeSection = !previousRunId\n  ? ['First run: history saved, changes will be reported from the next run.']\n  : changeLines.length === 0\n    ? [`No changes since ${previousRunId.slice(0, 16).replace('T', ' ')} UTC.`]\n    : [`${changeLines.length} change(s) since ${previousRunId.slice(0, 16).replace('T', ' ')} UTC:`, ...changeLines];\n\nconst report = [\n  `SEO health check – ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`,\n  `${pages.length} pages checked, ${pagesWithProblems} with problems ` +\n    `(critical ${counts.critical}, error ${counts.error}, warning ${counts.warning}, info ${counts.info})`,\n  '',\n  'CHANGES',\n  ...changeSection,\n  '',\n  'ALL PAGES',\n  ...pageLines,\n].join('\\n');\n\n// Should this run send a Telegram message? (see notifyOn in Settings)\nconst settings = $('Settings').first().json;\nconst notify = settings.notifyOn === 'always'\n  || (settings.notifyOn === 'changes' && changeLines.length > 0)\n  || criticalChanges > 0;\n\n// Telegram allows 4096 characters, so the alert holds the headline and the changes only\nconst alertLines = [\n  `${criticalChanges > 0 ? '🚨' : 'ℹ️'} SEO monitor: ${pages.length} pages checked, ${pagesWithProblems} with problems`,\n  `Critical changes: ${criticalChanges}`,\n  '',\n  ...changeSection,\n];\nlet alertText = alertLines.join('\\n');\nif (alertText.length > 3500) alertText = alertText.slice(0, 3500) + '\\n… (see the full report in n8n)';\n\nreturn [{\n  json: {\n    pagesChecked: pages.length,\n    pagesWithProblems,\n    changes: changeLines.length,\n    criticalChanges,\n    notify,\n    alertText,\n    counts,\n    report,\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "i3",
+      "name": "Send alert?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4620,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "i3c",
+              "leftValue": "={{ $json.notify }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "m1",
+      "name": "Telegram alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4840,
+        20
+      ],
+      "parameters": {
+        "chatId": "YOUR_CHAT_ID",
+        "text": "={{ $json.alertText }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "n1",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        -420
+      ],
+      "parameters": {
+        "width": 1240,
+        "height": 300,
+        "content": "## SEO Health Monitor\nRead-only SEO regression monitor. **Settings** → **Load history** → robots.txt / sitemap (index aware, child sitemaps spread across templates) → **Pages to check** (key pages + the same evenly spaced sample every run) → **Fetch page** (redirects not followed, errors kept, 1 request/s) → **Check page** (status, redirect, noindex in HTML + header, canonical, title, H1, hreflang codes) → **hreflang return tags** for key pages → **Find changes** vs the last run → **Save results** → **Summary** → **Telegram alert** when something critical changes.\n\n**After import:** choose the data table **seo_checks** in *Load history* and *Save results*; in *Telegram alert* choose your Telegram credential and replace YOUR_CHAT_ID.\n\nSource, tests and docs: github.com/kiminmunchen-jpg/seo-health-monitor"
+      }
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every day at 06:00": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Load history",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load history": {
+      "main": [
+        [
+          {
+            "node": "Fetch robots.txt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch robots.txt": {
+      "main": [
+        [
+          {
+            "node": "Read robots.txt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read robots.txt": {
+      "main": [
+        [
+          {
+            "node": "Fetch sitemap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch sitemap": {
+      "main": [
+        [
+          {
+            "node": "Read sitemap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read sitemap": {
+      "main": [
+        [
+          {
+            "node": "Is it a sitemap index?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it a sitemap index?": {
+      "main": [
+        [
+          {
+            "node": "Split child sitemaps",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pages to check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split child sitemaps": {
+      "main": [
+        [
+          {
+            "node": "Fetch child sitemaps",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch child sitemaps": {
+      "main": [
+        [
+          {
+            "node": "Pages to check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pages to check": {
+      "main": [
+        [
+          {
+            "node": "Fetch page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch page": {
+      "main": [
+        [
+          {
+            "node": "Check page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check page": {
+      "main": [
+        [
+          {
+            "node": "Hreflang targets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hreflang targets": {
+      "main": [
+        [
+          {
+            "node": "Any alternates to check?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any alternates to check?": {
+      "main": [
+        [
+          {
+            "node": "Fetch hreflang alternates",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find changes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch hreflang alternates": {
+      "main": [
+        [
+          {
+            "node": "Check hreflang",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check hreflang": {
+      "main": [
+        [
+          {
+            "node": "Find changes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find changes": {
+      "main": [
+        [
+          {
+            "node": "Prepare rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare rows": {
+      "main": [
+        [
+          {
+            "node": "Save results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save results": {
+      "main": [
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary": {
+      "main": [
+        [
+          {
+            "node": "Send alert?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send alert?": {
+      "main": [
+        [
+          {
+            "node": "Telegram alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

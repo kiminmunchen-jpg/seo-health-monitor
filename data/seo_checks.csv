@@ -1,0 +1,2 @@
+run_id,checked_at,url,status,redirect_to,noindex,canonical,title,h1,hreflang_count,issues,issue_count
+example,2026-12-06T14:00:00.000Z,https://www.example.com/,200,,false,https://www.example.com/,Example title,Example heading,0,,0
