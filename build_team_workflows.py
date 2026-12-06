@@ -98,10 +98,13 @@ class Flow:
             node["credentials"] = {"googleApi": self.local["googleApi"]}
         return self.add(node, x, y)
 
-    def telegram(self, name, text_expr, x, y):
+    def telegram(self, name, text_expr, x, y, html=False):
+        fields = {"appendAttribution": False}
+        if html:
+            fields["parse_mode"] = "HTML"
         return self.add({"name": name, "type": "n8n-nodes-base.telegram", "typeVersion": 1.2, "parameters": {
             "chatId": self.local.get("telegramChatId", "YOUR_CHAT_ID"), "text": text_expr,
-            "additionalFields": {"appendAttribution": False}}}, x, y)
+            "additionalFields": fields}}, x, y)
 
     def note(self, text, x, y, width=900, height=240):
         return self.add({"name": f"Note {len(self.nodes) + 1}", "type": "n8n-nodes-base.stickyNote", "typeVersion": 1,
@@ -254,13 +257,11 @@ def competitor_ads(local):
     analyst = f.agent("Analyst", "={{ $json.prompt }}", "competitors/ai_instructions.md", 2200, 100)
     model = f.gemini("Google Gemini Chat Model", 2160, 320)
     check = f.code("Check AI summary", "competitors/check_summary.js", 2440, 100)
-    send = f.if_true("Send message?", "={{ $('Summary').first().json.notify }}", 2660, 100)
-    tg = f.telegram("Telegram summary", (
-        "={{ ($('Summary').first().json.headline + '\\n\\n' + $('Summary').first().json.changeText + "
-        "($json.output ? '\\n\\n🧠 Summary (AI – check before acting)\\n' + $json.output : '') + "
-        "'\\n\\nFull table: n8n → SEO – Competitor ad monitor → Summary').slice(0, 4000) }}"), 2880, 20)
+    message = f.code("Build message", "competitors/message.js", 2660, 100)
+    send = f.if_true("Send message?", "={{ $('Summary').first().json.notify }}", 2880, 100)
+    tg = f.telegram("Telegram summary", "={{ $('Build message').first().json.message }}", 3100, 20, html=True)
     f.link(manual, settings)
-    f.chain(sched, settings, history, query, bigquery, group, compare, rows, save, summary, analyst, check, send)
+    f.chain(sched, settings, history, query, bigquery, group, compare, rows, save, summary, analyst, check, message, send)
     f.link(send, tg, 0)
     f.link(model, analyst, 0, "ai_languageModel")
     return f

@@ -245,6 +245,19 @@
       ]
     },
     {
+      "name": "Build message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Build message — the Telegram message, laid out for a phone: changes first, then one small table per country\n// (sorted by total ads), then the AI's notes that passed the fact check. Sent with parse mode HTML.\nconst settings = $('Settings').first().json;\nconst summary = $('Summary').first().json;\nconst { brands, changes, previousRun } = $('Compare with last week').first().json;\nconst checked = $input.first().json;\n\nconst esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst num = n => Number(n || 0).toLocaleString('en');\n// 1234567 → \"1.2M\", 950000 → \"950k\"\nconst unit = n => n >= 1e9 ? ['B', 1e9] : n >= 1e6 ? ['M', 1e6] : n >= 1e3 ? ['k', 1e3] : ['', 1];\nconst short = n => { const [u, d] = unit(n); return (d === 1 ? String(n) : (n / d).toFixed(d === 1e3 ? 0 : 1)) + u; };\n// \"29.7–39.2M\" when both ends share a unit, \"950k–1.2M\" when not, \"104.8M+\" without an upper bound\nfunction range(b) {\n  if (b.openEnded) return `${short(b.shownMin)}+`;\n  if (!b.shownMax) return '–';\n  const [u1, d1] = unit(b.shownMin);\n  const [u2] = unit(b.shownMax);\n  if (u1 === u2 && d1 > 1) return `${(b.shownMin / d1).toFixed(d1 === 1e3 ? 0 : 1)}–${short(b.shownMax)}`;\n  return `${short(b.shownMin)}–${short(b.shownMax)}`;\n}\nconst NAMES = { DE: 'Germany', FR: 'France', IT: 'Italy', ES: 'Spain', NL: 'Netherlands', AT: 'Austria', BE: 'Belgium',\n  CH: 'Switzerland', PT: 'Portugal', PL: 'Poland', SE: 'Sweden', DK: 'Denmark', TR: 'Turkey', IE: 'Ireland' };\nconst flag = cc => /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map(c => 0x1F1E6 + c.charCodeAt(0) - 65)) : '';\nlet today;\ntry { today = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Berlin' }); }\ncatch (e) { today = new Date().toISOString().slice(0, 10); }\n\n// ---------- Changes ----------\nconst MAX_CHANGES = 8;\nconst changeLines = !previousRun\n  ? ['First run: this week is the baseline. Changes are reported from the next run.']\n  : changes.length\n    ? [...changes.slice(0, MAX_CHANGES).map(c => `• ${esc(c.message)}`), ...(changes.length > MAX_CHANGES ? [`• … and ${changes.length - MAX_CHANGES} more in n8n`] : [])]\n    : [`No notable changes since ${previousRun.slice(0, 10)}.`];\n\n// ---------- One table per country, biggest market first ----------\nconst W = { brand: 11, ads: 6, fresh: 4 };\nconst countries = [...new Set(brands.map(b => b.country))]\n  .map(c => ({ c, total: brands.filter(b => b.country === c).reduce((s, b) => s + b.activeAds, 0) }))\n  .sort((a, b) => b.total - a.total).map(x => x.c);\nconst tables = countries.map(cc => {\n  const rows = brands.filter(b => b.country === cc).sort((a, b) => b.activeAds - a.activeAds);\n  const head = `${'Brand'.padEnd(W.brand)} ${'Ads'.padStart(W.ads)} ${'New'.padStart(W.fresh)}  Shown`;\n  const body = rows.map(b => `${b.brand.slice(0, W.brand).padEnd(W.brand)} ${num(b.activeAds).padStart(W.ads)} ${num(b.newAds).padStart(W.fresh)}  ${range(b)}`);\n  return `${flag(cc)} <b>${esc(NAMES[cc] || cc)}</b>\\n<pre>${esc([head, ...body].join('\\n'))}</pre>`;\n});\n\n// ---------- AI notes, only what passed the fact check ----------\nconst notes = String(checked.output || '').split('\\n').filter(l => l && !/^\\(\\d+ AI lines? removed/.test(l));\nconst removed = (checked.removed || []).length;\nconst aiBlock = notes.length\n  ? ['<b>🧠 AI notes</b> <i>(checked against the data – still check before acting)</i>', ...notes.map(l => `• ${esc(l)}`),\n     ...(removed ? [`<i>${removed} ${removed === 1 ? 'line' : 'lines'} removed by the fact check</i>`] : [])]\n  : removed ? [`<i>🧠 AI notes: all ${removed} lines failed the fact check and were left out</i>`] : [];\n\nconst parts = [\n  `📊 <b>Competitor ads</b> · last ${settings.lookbackDays} days`,\n  `<i>${esc(today)} · Google Ads Transparency · \"Shown\" = times shown so far (Google gives a range)</i>`,\n  '', '<b>Changes</b>', ...changeLines,\n  '', ...tables.flatMap(t => [t, '']),\n  ...(aiBlock.length ? [...aiBlock, ''] : []),\n  '<i>Formats, surfaces and full numbers: n8n → SEO – Competitor ads → Summary</i>',\n];\nlet message = parts.join('\\n');\n// Telegram's limit is 4096 characters: drop the smallest countries first, never cut inside a tag\nwhile (message.length > 4000 && tables.length > 1) {\n  tables.pop();\n  message = [...parts.slice(0, 5 + changeLines.length), ...tables.flatMap(t => [t, '']), '<i>More countries in n8n.</i>', '',\n    ...(aiBlock.length ? [...aiBlock, ''] : []), parts[parts.length - 1]].join('\\n');\n}\nreturn [{ json: { message, report: summary.report } }];\n"
+      },
+      "id": "n16",
+      "position": [
+        2660,
+        100
+      ]
+    },
+    {
       "name": "Send message?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -258,7 +271,7 @@
           },
           "conditions": [
             {
-              "id": "c15",
+              "id": "c16",
               "leftValue": "={{ $('Summary').first().json.notify }}",
               "rightValue": "",
               "operator": {
@@ -272,9 +285,9 @@
         },
         "options": {}
       },
-      "id": "n16",
+      "id": "n17",
       "position": [
-        2660,
+        2880,
         100
       ]
     },
@@ -284,14 +297,15 @@
       "typeVersion": 1.2,
       "parameters": {
         "chatId": "YOUR_CHAT_ID",
-        "text": "={{ ($('Summary').first().json.headline + '\\n\\n' + $('Summary').first().json.changeText + ($json.output ? '\\n\\n🧠 Summary (AI – check before acting)\\n' + $json.output : '') + '\\n\\nFull table: n8n → SEO – Competitor ad monitor → Summary').slice(0, 4000) }}",
+        "text": "={{ $('Build message').first().json.message }}",
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "parse_mode": "HTML"
         }
       },
-      "id": "n17",
+      "id": "n18",
       "position": [
-        2880,
+        3100,
         20
       ]
     }
@@ -430,6 +444,17 @@
       ]
     },
     "Check AI summary": {
+      "main": [
+        [
+          {
+            "node": "Build message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build message": {
       "main": [
         [
           {

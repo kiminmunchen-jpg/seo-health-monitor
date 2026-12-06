@@ -130,5 +130,26 @@ const per = (advertiser, country, format, surface, active, min, max) =>
     const empty = (await run('competitors/check_summary.js', 'Check AI summary', [{ json: { output: 'All brands grew by 9,999 ads.' } }]))[0].json;
     assert.strictEqual(empty.output, '', 'nothing left: no AI section in the message');
   }
+
+  // ---------- The Telegram message ----------
+  {
+    const { run, outputs } = createRunner();
+    await run(null, 'Settings', [{ json: {} }], { code: settingsCode });
+    const b = (brand, country, activeAds, newAds, shownMin, shownMax, openEnded = 0) => ({ brand, country, activeAds, newAds, shownMin, shownMax, openEnded, surfaces: [] });
+    outputs['Summary'] = [{ json: { report: 'full report' } }];
+    outputs['Compare with last week'] = [{ json: { previousRun: '2026-12-06T21:50:00Z', changes: [
+      { message: 'Hertz in FR: active ads up from 1100 to 1444' }, { message: 'Enterprise in FR: started on YouTube (12 ads) <b>' }],
+      brands: [b('Avis Budget', 'DE', 4988, 12, 29671000, 39186000), b('SIXT', 'DE', 3309, 40, 104772000, 99539000, 3),
+        b('Europcar', 'DE', 3514, 10, 48029000, 49351000), b('Hertz', 'FR', 1444, 5, 109815000, 164055000),
+        b('Enterprise', 'FR', 1042, 34, 14551000, 17643000), b('SIXT', 'AT', 120, 2, 950000, 1200000)] } }];
+    const msg = (await run('competitors/message.js', 'Build message', [{ json: { output: 'SIXT runs 3,309 ads in Germany, mostly on Search.\n(1 AI line removed by the fact check)', removed: [{}] } }]))[0].json.message;
+    console.log('\n--- Telegram message ---\n' + msg + '\n---');
+    assert.ok(msg.indexOf('Germany') < msg.indexOf('France') && msg.indexOf('France') < msg.indexOf('Austria'), 'biggest market first');
+    assert.ok(msg.includes('104.8M+'), 'open-ended range');
+    assert.ok(msg.includes('29.7–39.2M') && msg.includes('950k–1.2M'));
+    assert.ok(msg.includes('started on YouTube (12 ads) &lt;b&gt;'), 'text from data is escaped for HTML');
+    assert.ok(msg.includes('1 line removed by the fact check') && !msg.includes('(1 AI line'));
+    assert.ok(msg.length < 4000);
+  }
   console.log('\nCompetitor ads: all tests passed.');
 })().catch(e => { console.error(e); process.exit(1); });
