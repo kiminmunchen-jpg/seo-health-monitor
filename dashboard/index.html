@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEO Command Center</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm control room for an SEO team; finding first, then what to do.
+   IDEA: a frosted glass instrument panel over warm evening light (the look Kim asked for).
+   PICTURE: share-of-voice ring with SIXT's slice lit, beside the action list.
+   COLOUR and TYPE: bronze/amber dusk gradient, white glass, one orange accent; Manrope throughout.
+   LAYOUT: glass sidebar + scrolling sections: overview, actions, rankings, health, markets, keywords, ads. */
+:root{color-scheme:dark;--ink:#fff7f0;--soft:rgba(255,247,240,.68);--faint:rgba(255,247,240,.45);--glass:rgba(255,255,255,.10);--glass2:rgba(255,255,255,.16);--line:rgba(255,255,255,.18);--acc:#ff8a3d;--good:#7ee2b0;--warn:#ffc46b;--bad:#ff7a6b}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px;scroll-behavior:smooth}
+html{background:#2a1610}
+body{margin:0;color:var(--ink);font:15px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip;min-height:100vh;background-color:#2a1610;background-image:radial-gradient(1200px 700px at 15% 0%,#a4593a 0%,transparent 60%),radial-gradient(900px 700px at 100% 30%,#7a3d2a 0%,transparent 60%),radial-gradient(900px 600px at 40% 100%,#4a2418 0%,transparent 70%);background-attachment:fixed}
+.glass{background:linear-gradient(160deg,var(--glass2),var(--glass));border:1px solid var(--line);border-radius:22px;backdrop-filter:blur(22px) saturate(140%);-webkit-backdrop-filter:blur(22px) saturate(140%);box-shadow:0 20px 50px -20px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.18)}
+h1,h2,h3{margin:0;line-height:1.1;text-wrap:balance}
+.muted{color:var(--soft)}.small{font-size:13px;color:var(--faint)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-columns:250px minmax(0,1fr);gap:22px;padding:22px;max-width:1440px;margin:auto}
+.side{position:sticky;top:22px;height:calc(100vh - 44px);padding:18px;display:flex;flex-direction:column;gap:6px}
+.brand{display:flex;gap:12px;align-items:center;padding:6px 6px 16px}
+.logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#ff9a52,#d2522a);display:grid;place-items:center;font-weight:800;box-shadow:0 8px 20px -6px #ff7a3d}
+.side a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;color:var(--soft);text-decoration:none;font-weight:600;min-height:44px}
+.side a:hover,.side a.on{background:rgba(255,255,255,.14);color:var(--ink)}
+.side a .n{margin-left:auto;font-size:12px;background:var(--acc);color:#2a1610;border-radius:99px;padding:1px 8px;font-weight:800}
+.side .grp{font-size:12px;color:var(--faint);padding:14px 12px 4px}
+.side .foot{margin-top:auto;padding:12px;font-size:12px;color:var(--faint)}
+main{display:flex;flex-direction:column;gap:22px}
+@media(max-width:900px){.app{grid-template-columns:1fr;padding:12px}.side{position:static;height:auto;flex-direction:row;overflow-x:auto;padding:8px}.side .brand,.side .grp,.side .foot{display:none}.side a{flex:none}}
+</style>
+<div class="app">
+<nav class="side glass" aria-label="Sections">
+  <div class="brand"><div><b style="white-space:nowrap;font-size:17px">SEO Command Center</b><div class="small">sixt.de · 9 markets</div></div></div>
+  <div class="grp">Main</div>
+  <a href="#overview" class="on">Overview</a>
+  <a href="#actions">Action list <span class="n">5</span></a>
+  <div class="grp">Signals</div>
+  <a href="#rankings">Rankings</a>
+  <a href="#health">Site health</a>
+  <a href="#markets">Markets</a>
+  <a href="#keywords">Keywords</a>
+  <a href="#ads">Competitor ads</a>
+</nav>
+<main>
+
+<style>
+.hero{padding:26px 28px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px;align-items:center}
+.hero h1{font-size:clamp(28px,3.4vw,42px);font-weight:800;letter-spacing:-.02em}
+.hero p{margin:10px 0 0;max-width:60ch}
+.status{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pill{display:flex;align-items:center;gap:9px;padding:9px 12px;border-radius:14px;background:rgba(0,0,0,.18);font-size:13px}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--good);box-shadow:0 0 10px var(--good)}
+.dot.w{background:var(--warn);box-shadow:0 0 10px var(--warn)}
+.pill time{margin-left:auto;color:var(--faint);white-space:nowrap}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.kpi{padding:18px 20px;transition:transform .25s}
+.kpi:hover{transform:translateY(-4px)}
+.kpi .v{font-size:clamp(26px,3vw,34px);font-weight:800;letter-spacing:-.02em;margin:6px 0 2px}
+.kpi .d{font-size:13px;color:var(--good)}.kpi .d.w{color:var(--warn)}
+@media(max-width:1100px){.hero{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section id="overview" class="hero glass">
+  <div>
+    <div class="small">Week of 7 Dec 2026 · baseline run</div>
+    <h1>SIXT leads organic share of voice, but city searches go to aggregators</h1>
+    <p class="muted">SIXT holds 6.5% of estimated top-10 clicks, three times Europcar. It misses the Germany-wide top 10 for 20 of 36 keywords, mostly city and condition searches where comparison sites rank.</p>
+  </div>
+  <div class="status" id="status"></div>
+</section>
+<div class="kpis" id="kpis"></div>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:22px}
+.card{padding:22px 24px}
+.card h2{font-size:20px;font-weight:700}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.act{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.act:first-of-type{border-top:0}
+.pri{font-size:12px;font-weight:800;padding:3px 9px;border-radius:99px;height:fit-content;white-space:nowrap}
+.pri.h{background:rgba(255,122,107,.22);color:#ffb4aa}.pri.m{background:rgba(255,196,107,.2);color:var(--warn)}.pri.l{background:rgba(126,226,176,.18);color:var(--good)}
+.act b{display:block}.act .ev{font-size:13px;color:var(--soft);margin-top:3px}
+.tag{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:99px;padding:1px 8px;margin:6px 6px 0 0;color:var(--soft)}
+.fig{position:relative;min-height:250px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.leg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin-top:10px;font-size:13px}
+.leg span{display:flex;gap:8px;align-items:center}.leg i{width:10px;height:10px;border-radius:3px;flex:none}
+.leg em{margin-left:auto;font-style:normal;font-weight:700}
+@media(max-width:1100px){.two{grid-template-columns:1fr}}
+</style>
+<div class="two">
+<section id="actions" class="card glass">
+  <div class="head"><h2>This week's action list</h2><span class="small">Written by the SEO agent · fact-checked</span></div>
+  <div id="acts"></div>
+  <p class="small">Preview: these five actions are drafted from the real 6 Dec data to show the format; from Monday the agent writes them.</p>
+</section>
+<section id="rankings" class="card glass">
+  <div class="head"><h2>Share of voice</h2><span class="small">Google top 10, Germany · 36 keywords</span></div>
+  <div class="fig"><svg id="ring" role="img" aria-label="Share of voice ring"></svg></div>
+  <div class="leg" id="leg"></div>
+</section>
+</div>
+
+<style>
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{text-align:left;font-size:12px;color:var(--faint);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
+.tbl td{padding:9px 10px;border-bottom:1px solid rgba(255,255,255,.08);vertical-align:top}
+.tbl td.r,.tbl th.r{text-align:right;white-space:nowrap}
+.pos{font-weight:800}.pos.top{color:var(--good)}.pos.no{color:var(--bad);font-weight:600}
+.scroll{overflow-x:auto;max-height:460px;overflow-y:auto}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters button{font:inherit;font-size:13px;color:var(--soft);background:rgba(0,0,0,.2);border:1px solid var(--line);border-radius:99px;padding:8px 14px;min-height:40px;cursor:pointer}
+.filters button[aria-pressed=true]{background:var(--ink);color:#2a1610;font-weight:700}
+.filters button:focus-visible,.side a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){.tbl{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--faint)}.stack td:empty{display:none}}
+</style>
+<section class="card glass">
+  <div class="head"><h2>Keyword rankings</h2>
+    <div class="filters" role="group" aria-label="Filter keywords">
+      <button aria-pressed="true" data-f="all">All 40</button><button aria-pressed="false" data-f="miss">SIXT not in top 10</button><button aria-pressed="false" data-f="ai">Not cited in AI Overview</button>
+    </div>
+  </div>
+  <div class="scroll"><table class="tbl stack"><thead><tr><th>Keyword</th><th>Intent</th><th class="r">SIXT</th><th>Best competitor</th><th>AI Overview</th></tr></thead><tbody id="kw"></tbody></table></div>
+  <p class="small">"Not in top 10" means Germany-wide; city searches can differ for people in that city. 4 keywords had misread result pages and are not counted.</p>
+</section>
+
+<style>
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+.bars{display:flex;flex-direction:column;gap:10px}
+.bar{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:13px}
+.bar .t{height:10px;border-radius:99px;background:rgba(0,0,0,.25);overflow:hidden}
+.bar .t i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#ffb27a,var(--acc))}
+.mk{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mk div{padding:10px;border-radius:14px;background:rgba(0,0,0,.18);font-size:13px;display:flex;gap:8px;align-items:center}
+@media(max-width:1100px){.three{grid-template-columns:1fr}}
+</style>
+<div class="three">
+<section id="health" class="card glass">
+  <div class="head"><h2>Site health</h2><span class="small">Last run 6 Dec, 15:44</span></div>
+  <div class="bars" id="health-bars"></div>
+  <p class="muted" style="margin-bottom:0">1 critical change: a test page switched from 200 to 404 (planted to test the alert).</p>
+</section>
+<section id="markets" class="card glass">
+  <div class="head"><h2>Markets</h2><span class="small">robots.txt + sitemaps, daily</span></div>
+  <div class="mk" id="mk"></div>
+  <p class="muted" style="margin-bottom:0">All 9 domains: robots.txt reachable, Googlebot allowed, sitemaps answer.</p>
+</section>
+<section id="keywords" class="card glass">
+  <div class="head"><h2>Keywords</h2><span class="small">40 keywords · 28 groups</span></div>
+  <div class="bars" id="intent"></div>
+  <p class="muted" style="margin-bottom:0">1 content gap (sixt kundenservice) · 3 rows to review · 3 groups covered only by help articles.</p>
+</section>
+</div>
+
+<section id="ads" class="card glass">
+  <div class="head"><h2>Competitor ads</h2><span class="small">Google Ads Transparency · last 7 days · active ads</span></div>
+  <div class="two">
+    <div><h3 style="font-size:15px;margin-bottom:10px">Germany</h3><div class="bars" id="ads-de"></div></div>
+    <div><h3 style="font-size:15px;margin-bottom:10px">France</h3><div class="bars" id="ads-fr"></div></div>
+  </div>
+  <p class="small">Active ads in the 6 Dec run. How often ads were shown is left out of this preview: those ranges came from the run before the open-ended fix.</p>
+</section>
+</main>
+</div>
+
+<script>
+{
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const status = [['SEO health monitor','6 Dec',1],['Market watchdog','6 Dec',1],['Keyword clustering','6 Dec',1],['Competitor ads','6 Dec',1],['SERP watch','6 Dec',1],['Action list','preview',0]];
+document.getElementById('status').innerHTML = status.map(([n,t,ok]) => `<div class="pill"><span class="dot ${ok?'':'w'}"></span>${esc(n)}<time>${esc(t)}</time></div>`).join('');
+const kpis = [['Share of voice','6.5%','3× Europcar (2.0%)',0],['SIXT in top 10','16 / 36','8 of them in the top 3',0],['Cited in AI Overviews','16 / 36','on 36 of 36 keywords',1],['Pages with problems','6 / 14','hreflang bg-BG → 301',1]];
+document.getElementById('kpis').innerHTML = kpis.map(([l,v,d,w]) => `<div class="kpi glass"><div class="small">${esc(l)}</div><div class="v">${esc(v)}</div><div class="d ${w?'w':''}">${esc(d)}</div></div>`).join('');
+
+const acts = [
+ ['h','Fix the bg-BG hreflang on market homepages','SEO + Dev','The last health run found 4 errors on 14 pages, led by bg-BG: it points to sixt.bg, which 301-redirects to sixt.com. Point it at the final URL or drop it.',['Site health']],
+ ['h','Put the /mietservice/ landing pages into the XML sitemap','SEO + Dev','Credit card, under-25 and insurance searches only matched help articles; landing pages exist under /mietservice/ but were not among the 19,387 sitemap URLs read.',['Keywords','Sitemaps']],
+ ['m','Win back AI Overview citations on product pages','Content','SIXT is cited on 16 of 36 AI Overviews; not on transporter, elektroauto, cabrio and Langzeitmiete pages. Check FAQ and plain-language answers there.',['Rankings']],
+ ['m','Check the Berlin Hauptbahnhof page','Content','Europcar #1, SIXT #6 for "mietwagen berlin hauptbahnhof".',['Rankings']],
+ ['l','Confirm city rankings from the city','SEO','"mietwagen berlin" and 8 other city keywords show SIXT outside the Germany-wide top 10; verify with a Berlin location before acting. (Guess: location effect.)',['Data check']],
+];
+document.getElementById('acts').innerHTML = acts.map(([p,t,o,e,tags]) => `<div class="act"><span class="pri ${p}">${p==='h'?'High':p==='m'?'Medium':'Low'}</span><div><b>${esc(t)}</b><div class="ev">${esc(e)}</div><span class="tag">${esc(o)}</span>${tags.map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</div></div>`).join('');
+
+const sov = [['SIXT',6.5,'#ff8a3d'],['Europcar',2.0,'#f4d06f'],['Billiger-Mietwagen',1.9,'#9fd3c7'],['Check24',1.6,'#8fb3ff'],['Avis Budget',1.4,'#e59aa8'],['Rentalcars',1.4,'#c3a6ff'],['Kayak',1.3,'#ffd3b0'],['Sunny Cars',1.0,'#a7e08f']];
+const rest = Math.round((100 - sov.reduce((s,x)=>s+x[1],0))*10)/10;
+document.getElementById('leg').innerHTML = sov.map(([n,v,c]) => `<span><i style="background:${c}"></i>${esc(n)}<em>${v}%</em></span>`).join('') + `<span><i style="background:rgba(255,255,255,.18)"></i>Other sites<em>${rest}%</em></span>`;
+const ring = document.getElementById('ring');
+const drawRing = () => {
+  const W = ring.clientWidth, H = ring.clientHeight, cx = W/2, cy = H/2, r = Math.min(W,H)/2 - 18, sw = Math.max(14, r*.18);
+  const C = 2*Math.PI*r; let off = 0;
+  const segs = sov.map(([n,v,c]) => { const len = C*v/100; const s = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${c}" stroke-width="${n==='SIXT'?sw+6:sw}" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}" transform="rotate(-90 ${cx} ${cy})"/>`; off += len; return s; }).join('');
+  ring.innerHTML = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="${sw}"/>${segs}<text x="${cx}" y="${cy-4}" text-anchor="middle" fill="#fff7f0" font-size="${Math.max(22,r*.32)}" font-weight="800">6.5%</text><text x="${cx}" y="${cy+20}" text-anchor="middle" fill="rgba(255,247,240,.6)" font-size="13">SIXT share of clicks</text>`;
+};
+const ro = new ResizeObserver(drawRing); ro.observe(ring);
+
+// [keyword, intent, SIXT position (0 = not in top 10, -1 = not counted), best competitor, AI Overview: 2 cited, 1 not cited, 0 none]
+const kw = [['mietwagen münchen','transactional',10,'',2],['auto mieten münchen','transactional',0,'',2],['mietwagen münchen flughafen','transactional',0,'',2],['autovermietung münchen flughafen','transactional',4,'Check24 #2',2],['mietwagen berlin','transactional',0,'Check24 #4',2],['auto mieten berlin','transactional',0,'Rentalcars #3',2],['mietwagen berlin hauptbahnhof','transactional',6,'Europcar #1',2],['mietwagen hamburg','transactional',1,'',2],['autovermietung hamburg','transactional',0,'Rentalcars #1',2],['transporter mieten','transactional',7,'Europcar #9',1],['transporter mieten münchen','transactional',0,'',2],['umzugswagen mieten','transactional',0,'Billiger-Mietwagen #2',1],['lkw mieten 7 5 t','transactional',3,'Avis Budget #2',1],['elektroauto mieten','transactional',8,'',1],['tesla mieten','transactional',0,'Kayak #3',1],['e auto mieten berlin','transactional',2,'',2],['cabrio mieten','transactional',7,'',1],['sportwagen mieten','transactional',-1,'',1],['porsche mieten','transactional',0,'',1],['luxusauto mieten','transactional',0,'',1],['mietwagen ohne kreditkarte','commercial',0,'',1],['mietwagen mit debitkarte','commercial',0,'',1],['mietwagen ab 18','commercial',2,'Sunny Cars #9',1],['mietwagen fahrer unter 25','commercial',0,'Billiger-Mietwagen #1',1],['was bedeutet acriss code','informational',5,'',1],['mietwagen versicherung erklärt','commercial',0,'Sunny Cars #3',1],['vollkasko ohne selbstbeteiligung mietwagen','commercial',0,'Enterprise #9',1],['mietwagen maut österreich','informational',0,'',2],['vignette mietwagen schweiz','informational',9,'',2],['einwegmiete auto','commercial',-1,'Enterprise #2',1],['mietwagen langzeitmiete','transactional',0,'Avis Budget #4',1],['auto abo','transactional',0,'Europcar #8',1],['auto für einen monat mieten','transactional',2,'Avis Budget #7',1],['sixt kundenservice','navigational',-1,'',0],['sixt app','navigational',1,'',1],['sixt öffnungszeiten münchen','local',0,'',1],['mietwagen mallorca','transactional',0,'Kayak #4',2],['mietwagen mallorca flughafen','transactional',2,'Billiger-Mietwagen #3',2],['mietwagen lissabon','transactional',1,'Kayak #2',2],['mietwagen nizza flughafen','transactional',0,'Enterprise #5',1]];
+const posCell = p => p > 0 ? `<span class="pos ${p<=3?'top':''}">#${p}</span>` : p === 0 ? '<span class="pos no">not in top 10</span>' : '<span class="small">not counted</span>';
+const aiCell = a => a === 2 ? 'cited' : a === 1 ? '<span style="color:var(--warn)">not cited</span>' : '–';
+const tbody = document.getElementById('kw');
+const render = f => { tbody.innerHTML = kw.filter(r => f==='all' || (f==='miss' && r[2]===0) || (f==='ai' && r[4]===1)).map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td class="r">${posCell(r[2])}</td><td>${esc(r[3]) || '<span class="small">–</span>'}</td><td>${aiCell(r[4])}</td></tr>`).join(''); };
+render('all');
+document.querySelectorAll('.filters button').forEach(b => b.addEventListener('click', () => { document.querySelectorAll('.filters button').forEach(x => x.setAttribute('aria-pressed', x === b)); render(b.dataset.f); }));
+
+const bars = (id, rows, max, fmt) => { document.getElementById(id).innerHTML = rows.map(([n,v,note]) => `<div class="bar"><span>${esc(n)}</span><span class="t"><i style="width:${Math.max(2,100*v/max)}%"></i></span><b>${esc(fmt(v))}${note?` <span class="small">${esc(note)}</span>`:''}</b></div>`).join(''); };
+bars('health-bars', [['Hreflang errors',4],['Warnings',2],['Critical',0],['Changes',1]], 6, v => v);
+bars('intent', [['Transactional',27],['Commercial',7],['Informational',3],['Navigational',2],['Local',1]], 27, v => v);
+const n = v => v.toLocaleString('en');
+bars('ads-de', [['Avis Budget',4988],['Europcar',3514],['SIXT',3309]], 5000, n);
+bars('ads-fr', [['Hertz',1444],['Enterprise',1042]], 5000, n);
+document.getElementById('mk').innerHTML = ['sixt.de','sixt.co.uk','sixt.com','sixt.fr','sixt.it','sixt.es','sixt.nl','sixt.at','sixt.ch'].map(d => `<div><span class="dot"></span>${esc(d)}</div>`).join('');
+
+const links = [...document.querySelectorAll('.side a')];
+const spy = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) links.forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id)); }), { rootMargin: '-40% 0px -55% 0px' });
+['overview','actions','rankings','health','markets','keywords','ads'].forEach(id => { const el = document.getElementById(id); if (el) spy.observe(el); });
+}
+</script>
+</body>
+</html>

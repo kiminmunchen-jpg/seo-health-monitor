@@ -1,4 +1,4 @@
-"""Builds the five SEO team workflows from the Code-node scripts in src/.
+"""Builds the SEO team workflows (and the dashboard and action-list agent) from the Code-node scripts in src/.
 
     python3 build_team_workflows.py          -> workflows/<name>.json (no credentials, for GitHub)
     python3 build_team_workflows.py local    -> workflows/local/<name>.json (your credentials, not committed)
@@ -8,6 +8,7 @@ Edit the scripts in src/, run the tests (npm test), then rebuild: the JSON files
 import json
 import re
 import sys
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).parent
@@ -18,6 +19,11 @@ WATCHED_DOMAINS = ["www.sixt.de", "www.sixt.co.uk", "www.sixt.com", "www.sixt.fr
                    "www.sixt.es", "www.sixt.nl", "www.sixt.at", "www.sixt.ch"]
 
 NAVY_NOTE = 7  # sticky note colour
+
+
+def fixed_id(name):
+    """A stable UUID per webhook or form, so its URL doesn't change between imports."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "seo-health-monitor/" + name))
 
 
 def script(name, replacements=None):
@@ -65,10 +71,33 @@ class Flow:
             params["options"] = {}
         return self.add({"name": name, "type": "n8n-nodes-base.dataTable", "typeVersion": 1, "parameters": params, **extra}, x, y)
 
-    def form_trigger(self, name, title, description, fields, x, y):
-        return self.add({"name": name, "type": "n8n-nodes-base.formTrigger", "typeVersion": 2.7, "parameters": {
+    def form_trigger(self, name, title, description, fields, x, y, webhook_id=None):
+        node = {"name": name, "type": "n8n-nodes-base.formTrigger", "typeVersion": 2.7, "parameters": {
             "formTitle": title, "formDescription": description,
-            "formFields": {"values": fields}, "options": {}}}, x, y)
+            "formFields": {"values": fields}, "options": {}}}
+        if webhook_id:
+            node["webhookId"] = webhook_id  # fixed, so the dashboard can link to /form/<id>
+        return self.add(node, x, y)
+
+    def webhook(self, name, path, x, y, method="POST", respond="onReceived"):
+        # Fixed path and webhookId: the dashboard calls http://localhost:5678/webhook/<path> (workflow must be active)
+        return self.add({"name": name, "type": "n8n-nodes-base.webhook", "typeVersion": 2, "webhookId": fixed_id(path),
+                         "parameters": {"httpMethod": method, "path": path, "responseMode": respond, "options": {}}}, x, y)
+
+    def respond_html(self, name, body_expr, x, y):
+        return self.add({"name": name, "type": "n8n-nodes-base.respondToWebhook", "typeVersion": 1.1, "parameters": {
+            "respondWith": "text", "responseBody": body_expr,
+            "options": {"responseHeaders": {"entries": [{"name": "Content-Type", "value": "text/html; charset=utf-8"},
+                                                        {"name": "Cache-Control", "value": "no-store"}]}}}}, x, y)
+
+    def fetch_tool(self, name, x, y):
+        return self.add({"name": name, "type": "n8n-nodes-base.httpRequestTool", "typeVersion": 4.5, "parameters": {
+            "toolDescription": ("Fetch one page of the brand's own website with a GET request (read-only) and return it. "
+                                "Use it to check a page's title, canonical, headings or content before recommending a change."),
+            "url": "={{ $fromAI('url', 'The full URL to fetch, on a sixt domain, e.g. https://www.sixt.de/mietwagen/', 'string') }}",
+            "sendHeaders": True,
+            "headerParameters": {"parameters": [{"name": "User-Agent", "value": "SEO-Health-Monitor/0.5 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)"}]},
+            "options": {"timeout": 10000}}}, x, y)
 
     def form_end(self, name, title, message, x, y):
         return self.add({"name": name, "type": "n8n-nodes-base.form", "typeVersion": 2.6, "parameters": {
@@ -81,19 +110,20 @@ class Flow:
             node["credentials"] = {"googlePalmApi": self.local["googlePalmApi"]}
         return self.add(node, x, y)
 
-    def agent(self, name, prompt_expr, instructions_file, x, y):
+    def agent(self, name, prompt_expr, instructions_file, x, y, max_iterations=3, steps=False):
+        options = {"systemMessage": (SRC / instructions_file).read_text(encoding="utf-8"), "maxIterations": max_iterations}
+        if steps:
+            options["returnIntermediateSteps"] = True
         return self.add({"name": name, "type": "@n8n/n8n-nodes-langchain.agent", "typeVersion": 3.1, "onError": "continueRegularOutput",
-                         "parameters": {"promptType": "define", "text": prompt_expr,
-                                        "options": {"systemMessage": (SRC / instructions_file).read_text(encoding="utf-8"),
-                                                    "maxIterations": 3}}}, x, y)
+                         "parameters": {"promptType": "define", "text": prompt_expr, "options": options}}, x, y)
 
-    def sheets(self, name, operation, sheet_name, x, y, matching_column=None):
+    def sheets(self, name, operation, sheet_name, x, y, matching_column=None, **extra):
         params = {"authentication": "serviceAccount", "operation": operation,
                   "documentId": {"__rl": True, "mode": "id", "value": self.local.get("spreadsheetId", "YOUR_SPREADSHEET_ID")},
                   "sheetName": {"__rl": True, "mode": "name", "value": sheet_name}, "options": {}}
         if operation == "update":
             params["columns"] = {"mappingMode": "autoMapInputData", "value": {}, "matchingColumns": [matching_column], "schema": []}
-        node = {"name": name, "type": "n8n-nodes-base.googleSheets", "typeVersion": 4.5, "parameters": params}
+        node = {"name": name, "type": "n8n-nodes-base.googleSheets", "typeVersion": 4.5, "parameters": params, **extra}
         if self.local.get("googleApi"):
             node["credentials"] = {"googleApi": self.local["googleApi"]}
         return self.add(node, x, y)
@@ -148,7 +178,8 @@ def redirect_checker(local):
     form = f.form_trigger("Redirect form", "Redirect check",
                           "One redirect per line: the old URL, then the URL it should end at (comma, tab or arrow between them).",
                           [{"fieldLabel": "Redirect map", "fieldType": "textarea", "requiredField": True,
-                            "placeholder": "https://old.example.com/a, https://www.example.com/a"}], 0, 0)
+                            "placeholder": "https://old.example.com/a, https://www.example.com/a"}], 0, 0,
+                          webhook_id=fixed_id("redirect-form"))
     manual = f.manual(0, 200, "Run with example")
     example = f.code("Example redirects", "redirects/sample_map.js", 220, 200)
     read = f.code("Read redirect map", "redirects/parse_map.js", 440, 100)
@@ -186,7 +217,9 @@ def keyword_clustering(local):
         weekly = f.schedule("Every Monday at 06:30", {"field": "weeks", "triggerAtDay": [1], "triggerAtHour": 6, "triggerAtMinute": 30}, 0, 380)
         read = f.sheets("Read keyword sheet", "read", "Keywords", 220, 290)
         pick = f.code("Pick new keywords", "keywords/pick_from_sheet.js", 440, 290)
+        hook = f.webhook("Run from dashboard", "run-keywords", 0, 560)
         f.link(manual, read)
+        f.link(hook, read)
         f.chain(weekly, read, pick, prepare)
     else:
         manual = f.manual(0, 220, "Run with example")
@@ -283,9 +316,11 @@ def serp_watch(local):
            "and aggregators, ads on the page and AI Overview citations. Rules decide what counts as a change: "
            "SIXT down 3+ positions, a competitor moving ahead, a lost AI Overview citation.\n\n"
            "**After import:** choose your *DataForSEO* Basic Auth credential in *Google top 10 (DataForSEO)*, and the data table "
-           "*serp_positions* in *Load history* and *Save results*. Market, brands and the keyword limit are in *Settings*.",
+           "*serp_positions* in *Load history* and *Save results*, and *serp_share* in *Save share of voice*. "
+           "Market, brands and the keyword limit are in *Settings*.",
            0, -380, 1300, 280)
     manual = f.manual(0, 0, "Run now")
+    hook = f.webhook("Run from dashboard", "run-serp", 0, 400)
     weekly = f.schedule("Every Monday at 07:30", {"field": "weeks", "triggerAtDay": [1], "triggerAtHour": 7, "triggerAtMinute": 30}, 0, 200)
     settings = f.code("Settings", "serp/settings.js", 220, 100)
     read = f.sheets("Read keyword sheet", "read", "Keywords", 440, 100)
@@ -302,7 +337,11 @@ def serp_watch(local):
     summary = f.code("Summary", "serp/summary.js", 1760, 300)
     send = f.if_true("Send message?", "={{ $json.notify }}", 1980, 300)
     tg = f.telegram("Telegram summary", "={{ $('Summary').first().json.message }}", 2200, 240, html=True)
+    share = f.code("Share rows", "serp/share_rows.js", 1980, 480)
+    save_share = f.table("Save share of voice", "insert", 2200, 480)
     f.link(manual, settings)
+    f.link(hook, settings)
+    f.chain(summary, share, save_share)
     f.chain(weekly, settings, read, pick, serp, results, history, compare, rows, save)
     f.chain(compare, sheet_rows, write)
     f.chain(compare, summary, send)
@@ -310,8 +349,70 @@ def serp_watch(local):
     return f
 
 
+def load_tables(f, x, y):
+    """The data-table and sheet reads shared by the dashboard and the action-list agent (each runs once)."""
+    names = []
+    for i, table in enumerate(["seo_checks", "market_watch", "competitor_ads", "serp_positions", "serp_share", "action_items"]):
+        names.append(f.table(f"Load {table}", "get", x + 220 * i, y, alwaysOutputData=True, executeOnce=True))
+    names.append(f.sheets("Read keyword sheet", "read", "Keywords", x + 220 * 6, y, alwaysOutputData=True, executeOnce=True))
+    return names
+
+
+def command_center(local):
+    f = Flow("SEO – Command Center (dashboard)", local)
+    f.note("## SEO Command Center\nOpen **http://localhost:5678/webhook/seo-dashboard** (the workflow must be active). "
+           "Every visit reads the latest rows from the data tables and the Keywords sheet, turns them into numbers with "
+           "fixed rules (src/lib/dashboard_data.js) and returns the page.\n\n"
+           "**After import:** in each *Load …* node choose the data table with the same name; in *DataForSEO credit* "
+           "choose your DataForSEO Basic Auth credential. Then switch the workflow to **Active**.",
+           0, -380, 1300, 240)
+    hook = f.webhook("Open dashboard", "seo-dashboard", 0, 100, method="GET", respond="responseNode")
+    loads = load_tables(f, 220, 100)
+    credit = {"name": "DataForSEO credit", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2,
+              "onError": "continueRegularOutput", "executeOnce": True, "alwaysOutputData": True,
+              "parameters": {"method": "GET", "url": "https://api.dataforseo.com/v3/appendix/user_data",
+                             "authentication": "genericCredentialType", "genericAuthType": "httpBasicAuth",
+                             "options": {"timeout": 8000}}}
+    if local.get("dataForSeo"):
+        credit["credentials"] = {"httpBasicAuth": local["dataForSeo"]}
+    credit = f.add(credit, 1760, 100)
+    template = (SRC / "dashboard" / "template.html").read_text(encoding="utf-8")
+    build = f.code("Build page", "dashboard/build_page.js", 1980, 100,
+                   {"__TEMPLATE__": json.dumps(template), "__REDIRECT_FORM_ID__": fixed_id("redirect-form")})
+    respond = f.respond_html("Send page", "={{ $json.html }}", 2200, 100)
+    f.chain(hook, *loads, credit, build, respond)
+    return f
+
+
+def action_list(local):
+    f = Flow("SEO – Action list agent", local)
+    f.note("## Action list agent\nEvery Monday (or from the dashboard): reads the same numbers as the dashboard, lets an AI agent "
+           "with a read-only page-fetch tool write 5–8 actions (priority, owner, evidence, next step), then checks every "
+           "action against the facts before saving it to *action_items*. Actions with numbers or URLs that aren't in the "
+           "data are removed; if nothing passes, last week's list stays.\n\n"
+           "**After import:** choose the data tables in the *Load …* nodes and *action_items* in *Save actions*. Activate it "
+           "for the Monday run and the dashboard button.", 0, -380, 1300, 260)
+    manual = f.manual(0, 0, "Run now")
+    weekly = f.schedule("Every Monday at 08:00", {"field": "weeks", "triggerAtDay": [1], "triggerAtHour": 8, "triggerAtMinute": 0}, 0, 200)
+    hook = f.webhook("Run from dashboard", "run-actions", 0, 400)
+    loads = load_tables(f, 220, 200)
+    facts = f.code("Facts", "actions/facts.js", 1760, 200)
+    agent = f.agent("SEO agent", "={{ $json.prompt }}", "actions/ai_instructions.md", 1980, 200, max_iterations=6, steps=True)
+    model = f.gemini("Google Gemini Chat Model", 1940, 420)
+    tool = f.fetch_tool("Fetch page (read-only)", 2100, 420)
+    check = f.code("Check actions", "actions/check_actions.js", 2240, 200)
+    save = f.table("Save actions", "insert", 2460, 200)
+    f.link(manual, loads[0])
+    f.link(hook, loads[0])
+    f.chain(weekly, *loads, facts, agent, check, save)
+    f.link(model, agent, 0, "ai_languageModel")
+    f.link(tool, agent, 0, "ai_tool")
+    return f
+
+
 BUILDERS = {"redirect-checker": redirect_checker, "keyword-clustering": keyword_clustering,
-            "market-watchdog": market_watchdog, "competitor-ads": competitor_ads, "serp-watch": serp_watch}
+            "market-watchdog": market_watchdog, "competitor-ads": competitor_ads, "serp-watch": serp_watch,
+            "command-center": command_center, "action-list": action_list}
 
 if __name__ == "__main__":
     local_mode = len(sys.argv) > 1 and sys.argv[1] == "local"

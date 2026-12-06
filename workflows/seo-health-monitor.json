@@ -13,6 +13,23 @@
       "parameters": {}
     },
     {
+      "id": "t3",
+      "name": "Run from dashboard",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "webhookId": "09540283-5a63-5eec-8f34-97fc76d8d770",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "run-health",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
       "id": "t2",
       "name": "Every day at 06:00",
       "type": "n8n-nodes-base.scheduleTrigger",
@@ -731,6 +748,17 @@
       ]
     },
     "Every day at 06:00": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run from dashboard": {
       "main": [
         [
           {

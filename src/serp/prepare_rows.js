@@ -5,10 +5,10 @@ return results.map(r => ({ json: {
   run_id: settings.runId,
   keyword: r.normalised,
   cluster: r.cluster,
-  sixt_position: r.ourPosition,          // 0 = not in the top 10
+  sixt_position: r.suspicious ? -1 : r.ourPosition,          // 0 = not in the top 10, -1 = page misread, not counted
   sixt_url: r.ourUrl,
   best_competitor: r.rivalBrand,
-  competitor_position: r.rivalPosition,  // 0 = no tracked competitor in the top 10
+  competitor_position: r.suspicious ? -1 : r.rivalPosition,  // 0 = no tracked competitor in the top 10
   top3: r.top3.join(' | '),
   ads_by: r.ads.join(' | '),
   ai_overview: r.aiOverview,

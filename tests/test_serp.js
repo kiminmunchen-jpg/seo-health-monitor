@@ -28,7 +28,8 @@ async function runWeek(answers, history) {
   const rows = (await run('serp/prepare_rows.js', 'Prepare rows', cmp)).map(r => r.json);
   const sheetRows = (await run('serp/rows_for_sheet.js', 'Rows for the sheet', cmp)).map(r => r.json);
   const summary = (await run('serp/summary.js', 'Summary', cmp))[0].json;
-  return { picked: picked.map(p => p.json), cmp: cmp[0].json, rows, sheetRows, summary };
+  const share = (await run('serp/share_rows.js', 'Share rows', [{ json: summary }])).map(r => r.json);
+  return { share, picked: picked.map(p => p.json), cmp: cmp[0].json, rows, sheetRows, summary };
 }
 
 (async () => {
@@ -69,6 +70,8 @@ async function runWeek(answers, history) {
   assert.ok(w1.summary.message.includes('⚠️ 1 keywords failed: Authentication failed'));
   assert.ok(w1.summary.message.includes('different SIXT page than suggested for <b>1</b>'));
   assert.strictEqual(w1.summary.notify, true);
+  assert.deepStrictEqual(Object.keys(w1.share[0]), ['run_id', 'brand', 'kind', 'share', 'top3', 'top10', 'keywords']);
+  assert.strictEqual(w1.share[0].keywords, 2);
 
   // ---------- Week 2: SIXT drops for Munich, Europcar overtakes, AI citation lost ----------
   const history = w1.rows.map(r => ({ ...r, run_id: '2026-12-07T06:30:00.000Z' }));
@@ -143,6 +146,9 @@ async function runWeek(answers, history) {
     assert.ok(w6.summary.message.includes('1</b> keywords not counted'));
     assert.ok(w6.summary.message.includes('2 keywords (+1 not counted)') === false && w6.summary.message.includes('1 keywords (+1 not counted)'));
     assert.strictEqual(w6.summary.visibility.find(b => b.brand === 'SIXT').top10, 1, 'the misread page is not counted');
+    assert.strictEqual(w6.rows[1].sixt_position, -1, 'saved as not counted');
+    assert.strictEqual(w6.sheetRows[1]['SIXT position'], 'not counted (page misread)');
+    assert.strictEqual(w6.sheetRows[1]['AI Overview'], '');
     assert.strictEqual(w6.picked[0].body[0].resolve_goto_urls, false, 'breadcrumbs by default');
     const brandPage = { status_code: 20000, tasks: [{ status_code: 20000, cost: 0.002, result: [{ items: [1, 2, 3, 4, 5].map(i => org(i, 'www.sixt.de')) }] }] };
     const w7 = await runWeek([brandPage], []);

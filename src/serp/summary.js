@@ -86,4 +86,4 @@ const message = [
 ].join('\n');
 
 const notify = settings.notifyOn === 'always' || (settings.notifyOn === 'changes' && (changes.length > 0 || failed.length > 0));
-return [{ json: { notify, report, message, visibility: brands, changes: changes.length, failed: failed.length } }];
+return [{ json: { notify, report, message, visibility: brands, counted: n, changes: changes.length, failed: failed.length } }];

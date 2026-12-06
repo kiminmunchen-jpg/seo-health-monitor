@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEO Command Center</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* SEO Command Center: frosted glass panels over warm evening light. Served by n8n (Webhook → Respond to Webhook);
+   the data block below is filled by the "Build page" Code node on every visit. */
+:root{color-scheme:dark;--ink:#fff7f0;--soft:rgba(255,247,240,.68);--faint:rgba(255,247,240,.45);--glass:rgba(255,255,255,.10);--glass2:rgba(255,255,255,.16);--line:rgba(255,255,255,.18);--acc:#ff8a3d;--good:#7ee2b0;--warn:#ffc46b;--bad:#ff7a6b}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px;scroll-behavior:smooth;background:#2a1610}
+body{margin:0;color:var(--ink);font:15px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip;min-height:100vh;background-color:#2a1610;background-image:radial-gradient(1200px 700px at 15% 0%,#a4593a 0%,transparent 60%),radial-gradient(900px 700px at 100% 30%,#7a3d2a 0%,transparent 60%),radial-gradient(900px 600px at 40% 100%,#4a2418 0%,transparent 70%);background-attachment:fixed}
+.glass{background:linear-gradient(160deg,var(--glass2),var(--glass));border:1px solid var(--line);border-radius:22px;backdrop-filter:blur(22px) saturate(140%);-webkit-backdrop-filter:blur(22px) saturate(140%);box-shadow:0 20px 50px -20px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.18)}
+h1,h2,h3{margin:0;line-height:1.1;text-wrap:balance}
+.muted{color:var(--soft)}.small{font-size:13px;color:var(--faint)}.empty{color:var(--faint);font-size:14px;padding:8px 0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:250px minmax(0,1fr);gap:22px;padding:22px;max-width:1440px;margin:auto}
+.side{position:sticky;top:22px;height:calc(100vh - 44px);padding:18px;display:flex;flex-direction:column;gap:6px;overflow-y:auto}
+.brand{padding:6px 6px 16px}
+.side a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;color:var(--soft);text-decoration:none;font-weight:600;min-height:44px}
+.side nav a:hover,.side nav a.on{background:rgba(255,255,255,.14);color:var(--ink)}
+.side a .n{margin-left:auto;font-size:12px;background:var(--acc);color:#2a1610;border-radius:99px;padding:1px 8px;font-weight:800}
+.side .grp{font-size:12px;color:var(--faint);padding:14px 12px 4px}
+.side nav{display:flex;flex-direction:column;gap:6px}
+main{display:flex;flex-direction:column;gap:22px}
+.qa{display:flex;flex-direction:column;gap:8px;padding:0 4px}
+.qa button,.qa a{font:inherit;font-size:14px;font-weight:600;color:var(--ink);text-align:left;background:rgba(0,0,0,.2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-height:44px;cursor:pointer;transition:background .2s}
+.qa button:hover,.qa a:hover{background:rgba(255,255,255,.14)}.qa button:focus-visible,.qa a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.qa button.main{background:linear-gradient(135deg,#ff9a52,#d2522a);border-color:transparent;color:#2a1610}
+.qa .msg{font-size:12px;color:var(--warn);min-height:16px}
+.meters{display:flex;flex-direction:column;gap:12px}
+.meter .top{display:flex;justify-content:space-between;font-size:13px;gap:8px}.meter .top b{white-space:nowrap}
+.meter .t{height:7px;border-radius:99px;background:rgba(0,0,0,.25);margin-top:5px;overflow:hidden}
+.meter .t i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#7ee2b0,#c9f2a0)}
+.meter .t i.w{background:linear-gradient(90deg,#ffc46b,#ff8a3d)}
+.ov{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:rgba(20,10,6,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.ov[hidden]{display:none}
+.dlg{width:min(440px,100%);padding:24px;background:linear-gradient(160deg,rgba(120,64,44,.92),rgba(60,30,20,.92))}
+.dlg h2{font-size:20px}.dlg .meters{margin:14px 0 6px}
+.btns{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+.btns button{font:inherit;font-weight:700;min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.2);color:var(--ink);cursor:pointer}
+.btns .go{background:linear-gradient(135deg,#ff9a52,#d2522a);color:#2a1610;border-color:transparent}
+.btns button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+@media(max-width:900px){.app{grid-template-columns:1fr;padding:12px}.side{position:static;height:auto;padding:8px}.side nav{flex-direction:row;overflow-x:auto}.side nav a{flex:none}.brand,.side .grp,.qa{display:none}}
+.hero{padding:26px 28px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px;align-items:center}
+.hero h1{font-size:clamp(28px,3.4vw,42px);font-weight:800;letter-spacing:-.02em}
+.hero p{margin:10px 0 0;max-width:62ch}
+.status{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pill{display:flex;align-items:center;gap:9px;padding:9px 12px;border-radius:14px;background:rgba(0,0,0,.18);font-size:13px}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--good);box-shadow:0 0 10px var(--good)}
+.dot.w{background:var(--warn);box-shadow:0 0 10px var(--warn)}.dot.b{background:var(--bad);box-shadow:0 0 10px var(--bad)}
+.pill time{margin-left:auto;color:var(--faint);white-space:nowrap}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.kpi{padding:18px 20px;transition:transform .25s}.kpi:hover{transform:translateY(-4px)}
+.kpi .v{font-size:clamp(26px,3vw,34px);font-weight:800;letter-spacing:-.02em;margin:6px 0 2px}
+.kpi .d{font-size:13px;color:var(--good)}.kpi .d.w{color:var(--warn)}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:22px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+.card{padding:22px 24px}.card h2{font-size:20px;font-weight:700}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.act{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.act:first-child{border-top:0}
+.pri{font-size:12px;font-weight:800;padding:3px 9px;border-radius:99px;height:fit-content;white-space:nowrap}
+.pri.high{background:rgba(255,122,107,.22);color:#ffb4aa}.pri.medium{background:rgba(255,196,107,.2);color:var(--warn)}.pri.low{background:rgba(126,226,176,.18);color:var(--good)}
+.act b{display:block}.act .ev{font-size:13px;color:var(--soft);margin-top:3px}
+.tag{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:99px;padding:1px 8px;margin:6px 6px 0 0;color:var(--soft)}
+.fig{position:relative;min-height:250px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.leg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin-top:10px;font-size:13px}
+.leg span{display:flex;gap:8px;align-items:center}.leg i{width:10px;height:10px;border-radius:3px;flex:none}.leg em{margin-left:auto;font-style:normal;font-weight:700}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{text-align:left;font-size:12px;color:var(--faint);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(60,30,20,.9)}
+.tbl td{padding:9px 10px;border-bottom:1px solid rgba(255,255,255,.08);vertical-align:top}
+.tbl td.r,.tbl th.r{text-align:right;white-space:nowrap}
+.pos{font-weight:800}.pos.top{color:var(--good)}.pos.no{color:var(--bad);font-weight:600}
+.scroll{overflow:auto;max-height:460px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters button{font:inherit;font-size:13px;color:var(--soft);background:rgba(0,0,0,.2);border:1px solid var(--line);border-radius:99px;padding:8px 14px;min-height:40px;cursor:pointer}
+.filters button[aria-pressed=true]{background:var(--ink);color:#2a1610;font-weight:700}
+.filters button:focus-visible,.side a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.bars{display:flex;flex-direction:column;gap:10px}
+.bar{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:13px}
+.bar .t{height:10px;border-radius:99px;background:rgba(0,0,0,.25);overflow:hidden}
+.bar .t i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#ffb27a,var(--acc))}
+.bar.us span:first-child{color:var(--acc);font-weight:800}
+.mk{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mk div{padding:10px;border-radius:14px;background:rgba(0,0,0,.18);font-size:13px;display:flex;gap:8px;align-items:center}
+@media(max-width:1100px){.hero,.two,.three{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.status{grid-template-columns:1fr}.tbl{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--faint)}.stack td:empty{display:none}.tbl.stack td.r{text-align:start}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side glass">
+  <div class="brand"><b style="white-space:nowrap;font-size:17px">SEO Command Center</b><div class="small" id="site"></div></div>
+  <nav aria-label="Sections">
+    <div class="grp">Main</div>
+    <a href="#overview" class="on">Overview</a>
+    <a href="#actions">Action list <span class="n" id="act-n" hidden></span></a>
+    <div class="grp">Signals</div>
+    <a href="#rankings">Rankings</a><a href="#health">Site health</a><a href="#markets">Markets</a><a href="#keywords">Keywords</a><a href="#ads">Competitor ads</a>
+  </nav>
+  <div class="grp">Quick actions</div>
+  <div class="qa">
+    <button class="main" type="button" data-a="health">Check site health now</button>
+    <a id="redirect-link" target="_top">Check redirects</a>
+    <button type="button" data-a="actions">Update action list</button>
+    <button type="button" data-a="keywords">Cluster new keywords</button>
+    <button type="button" data-a="serp">Run SERP watch</button>
+    <div class="msg" id="qa-msg" role="status"></div>
+  </div>
+</aside>
+<div class="ov" id="ov" hidden>
+  <div class="dlg glass" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+    <h2 id="dlg-t"></h2><p class="muted" id="dlg-d"></p>
+    <div class="meters" id="dlg-m"></div><p class="small" id="dlg-n"></p>
+    <div class="btns"><button type="button" id="dlg-no">Cancel</button><button type="button" class="go" id="dlg-go">Run</button></div>
+  </div>
+</div>
+<main>
+<section id="overview" class="hero glass">
+  <div><div class="small" id="week"></div><h1 id="title"></h1><p class="muted" id="lede"></p></div>
+  <div class="status" id="status"></div>
+</section>
+<div class="kpis" id="kpis"></div>
+<div class="two">
+<section id="actions" class="card glass">
+  <div class="head"><h2>This week's action list</h2><span class="small" id="act-when"></span></div>
+  <div id="acts"></div>
+</section>
+<section id="rankings" class="card glass">
+  <div class="head"><h2>Share of voice</h2><span class="small" id="sov-when"></span></div>
+  <div class="fig"><svg id="ring" role="img" aria-label="Share of voice"></svg></div>
+  <div class="leg" id="leg"></div>
+</section>
+</div>
+<section class="card glass">
+  <div class="head"><h2>Keyword rankings</h2>
+    <div class="filters" role="group" aria-label="Filter keywords"><button aria-pressed="true" data-f="all" id="f-all">All</button><button aria-pressed="false" data-f="miss">Not in top 10</button><button aria-pressed="false" data-f="ai">Not cited in AI Overview</button></div>
+  </div>
+  <div class="scroll"><table class="tbl stack"><thead><tr><th>Keyword</th><th>Intent</th><th class="r" id="th-us">Position</th><th>Best competitor</th><th>AI Overview</th></tr></thead><tbody id="kw"></tbody></table></div>
+  <p class="small" id="kw-note"></p>
+</section>
+<div class="three">
+<section id="health" class="card glass"><div class="head"><h2>Site health</h2><span class="small" id="h-when"></span></div><div class="bars" id="h-bars"></div><p class="muted" id="h-note" style="margin-bottom:0"></p></section>
+<section id="markets" class="card glass"><div class="head"><h2>Markets</h2><span class="small" id="m-when">robots.txt + sitemaps</span></div><div class="mk" id="mk"></div><p class="muted" id="m-note" style="margin-bottom:0"></p></section>
+<section id="keywords" class="card glass"><div class="head"><h2>Keywords</h2><span class="small" id="k-when"></span></div><div class="bars" id="intent"></div><p class="muted" id="k-note" style="margin-bottom:0"></p></section>
+</div>
+<section id="ads" class="card glass">
+  <div class="head"><h2>Competitor ads</h2><span class="small" id="ads-when"></span></div>
+  <div class="two" id="ads-grid"></div>
+  <p class="small">Active ads per brand from Google's Ads Transparency data; "new" counts ads first shown in the period.</p>
+</section>
+</main>
+</div>
+<script>
+{
+const D = /*__DATA__*/null;
+const RUN = { health: '/webhook/run-health', actions: '/webhook/run-actions', keywords: '/webhook/run-keywords', serp: '/webhook/run-serp' };
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = v => Number(v).toLocaleString('en');
+const none = (el, text) => { $(el).innerHTML = `<div class="empty">${esc(text)}</div>`; };
+const bars = (id, rows, us) => { const max = Math.max(1, ...rows.map(r => r[1])); $(id).innerHTML = rows.map(([n, v, note]) => `<div class="bar ${us && n === us ? 'us' : ''}"><span>${esc(n)}</span><span class="t"><i style="width:${Math.max(2, 100 * v / max)}%"></i></span><b>${esc(fmt(v))}${note ? ` <span class="small">${esc(note)}</span>` : ''}</b></div>`).join(''); };
+const us = D.brand;
+
+$('site').textContent = `${D.site} · updated ${D.generatedLabel}`;
+$('week').textContent = D.week;
+$('title').textContent = D.headline.title;
+$('lede').textContent = D.headline.text;
+$('status').innerHTML = D.status.map(s => `<div class="pill"><span class="dot ${s.ok ? '' : s.when === 'never' ? 'b' : 'w'}"></span>${esc(s.name)}<time>${esc(s.when)}</time></div>`).join('');
+$('kpis').innerHTML = D.kpis.map(k => `<div class="kpi glass"><div class="small">${esc(k.label)}</div><div class="v">${esc(k.value)}</div><div class="d ${k.warn ? 'w' : ''}">${esc(k.note)}</div></div>`).join('');
+
+// Action list
+if (D.actions && D.actions.items.length) {
+  $('act-n').textContent = D.actions.items.length; $('act-n').hidden = false;
+  $('act-when').textContent = `Written by the SEO agent · fact-checked`;
+  $('acts').innerHTML = D.actions.items.map(a => `<div class="act"><span class="pri ${esc(a.priority)}">${esc(String(a.priority).replace(/^./, c => c.toUpperCase()))}</span><div><b>${esc(a.title)}</b><div class="ev">${esc(a.evidence)}${a.next ? ' ' + esc(a.next) : ''}${a.guess ? ' <i>(guess)</i>' : ''}</div><span class="tag">${esc(a.owner)}</span>${a.area ? `<span class="tag">${esc(a.area)}</span>` : ''}</div></div>`).join('');
+} else none('acts', 'No action list yet. Press "Update action list" to let the agent write one.');
+
+// Share of voice ring
+const COLORS = ['#ff8a3d', '#f4d06f', '#9fd3c7', '#8fb3ff', '#e59aa8', '#c3a6ff', '#ffd3b0', '#a7e08f', '#d9b38c', '#9ad0f5'];
+if (D.sov && D.sov.brands.length) {
+  const list = D.sov.brands.slice(0, 8);
+  const ours = list.find(b => b.brand === us);
+  const sorted = ours ? [ours, ...list.filter(b => b !== ours)] : list;
+  const col = b => b.brand === us ? COLORS[0] : COLORS[1 + list.filter(x => x.brand !== us).indexOf(b) % 9];
+  const rest = Math.max(0, Math.round((100 - list.reduce((s, b) => s + b.share, 0)) * 10) / 10);
+  $('sov-when').textContent = D.rankings ? `Google top 10 · ${D.rankings.keywords} keywords` : '';
+  $('leg').innerHTML = sorted.map(b => `<span><i style="background:${col(b)}"></i>${esc(b.brand)}<em>${b.share}%</em></span>`).join('') + `<span><i style="background:rgba(255,255,255,.18)"></i>Other sites<em>${rest}%</em></span>`;
+  const ring = $('ring');
+  const draw = () => {
+    const W = ring.clientWidth, H = ring.clientHeight, cx = W / 2, cy = H / 2, r = Math.min(W, H) / 2 - 18, sw = Math.max(14, r * .18), C = 2 * Math.PI * r;
+    let off = 0;
+    const segs = sorted.map(b => { const len = C * b.share / 100; const s = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${col(b)}" stroke-width="${b.brand === us ? sw + 6 : sw}" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 ${cx} ${cy})"/>`; off += len; return s; }).join('');
+    ring.innerHTML = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="${sw}"/>${segs}<text x="${cx}" y="${cy - 4}" text-anchor="middle" fill="#fff7f0" font-size="${Math.max(22, r * .32)}" font-weight="800">${ours ? ours.share + '%' : '–'}</text><text x="${cx}" y="${cy + 20}" text-anchor="middle" fill="rgba(255,247,240,.6)" font-size="13">${esc(us)} share of clicks</text>`;
+  };
+  const ro = new ResizeObserver(draw); ro.observe(ring);
+} else { $('rankings').querySelector('.fig').remove(); none('leg', 'No rankings yet. Run SERP watch.'); }
+
+// Keyword table
+$('th-us').textContent = us;
+const rows = D.rankings ? D.rankings.rows : [];
+const posCell = p => p > 0 ? `<span class="pos ${p <= 3 ? 'top' : ''}">#${p}</span>` : p === 0 ? '<span class="pos no">not in top 10</span>' : '<span class="small">not counted</span>';
+const aiCell = a => a === 2 ? 'cited' : a === 1 ? '<span style="color:var(--warn)">not cited</span>' : '–';
+const render = f => { const list = rows.filter(r => f === 'all' || (f === 'miss' && r.position === 0) || (f === 'ai' && r.ai === 1));
+  $('kw').innerHTML = list.length ? list.map(r => `<tr><td data-l="Keyword">${esc(r.keyword)}</td><td data-l="Intent">${esc(r.intent)}</td><td class="r" data-l="${esc(us)}">${posCell(r.position)}</td><td data-l="Best competitor">${esc(r.rival) || '<span class="small">–</span>'}</td><td data-l="AI Overview">${aiCell(r.ai)}</td></tr>`).join('') : '<tr><td colspan="5" class="empty">Nothing here.</td></tr>'; };
+$('f-all').textContent = `All ${rows.length}`;
+render('all');
+document.querySelectorAll('.filters button').forEach(b => b.addEventListener('click', () => { document.querySelectorAll('.filters button').forEach(x => x.setAttribute('aria-pressed', x === b)); render(b.dataset.f); }));
+$('kw-note').textContent = D.rankings ? `"Not in top 10" means Germany-wide; city searches can differ for people in that city.${D.rankings.notCounted ? ` ${D.rankings.notCounted} ${D.rankings.notCounted === 1 ? 'keyword had a misread result page and is' : 'keywords had misread result pages and are'} not counted.` : ''}` : '';
+
+// Site health
+const H = D.health;
+if (H) {
+  $('h-when').textContent = `${H.pages} pages · ${D.status.find(s => s.key === 'health').when}`;
+  bars('h-bars', [['Critical', H.critical], ['Errors', H.errors], ['Warnings', H.warnings], ['Changes', H.changes]]);
+  $('h-note').textContent = H.changeList.length ? `Latest change: ${H.changeList[0].what} on ${H.changeList[0].url.replace(/^https?:\/\//, '')}` : H.topIssue ? `Most common: ${H.topIssue.text} (${H.topIssue.pages}×)` : 'No open problems.';
+} else none('h-bars', 'No health check yet.');
+
+// Markets
+if (D.markets.length) {
+  $('mk').innerHTML = D.markets.map(m => `<div title="${esc(m.problems.join(', '))}"><span class="dot ${m.ok ? '' : 'b'}"></span>${esc(m.domain)}</div>`).join('');
+  const bad = D.markets.filter(m => !m.ok);
+  $('m-note').textContent = bad.length ? bad.map(m => `${m.domain}: ${m.problems.join(', ')}`).join(' · ') : `All ${D.markets.length} domains: robots.txt reachable, Googlebot allowed, sitemaps answer.`;
+  $('m-when').textContent = D.status.find(s => s.key === 'markets').when;
+} else none('mk', 'No market check yet.');
+
+// Keywords
+const K = D.keywords;
+if (K.total) {
+  $('k-when').textContent = `${K.total} keywords · ${K.groups} groups`;
+  bars('intent', K.intents.map(([n, v]) => [n.replace(/^./, c => c.toUpperCase()), v]));
+  $('k-note').textContent = [`${K.gaps.length} content ${K.gaps.length === 1 ? 'gap' : 'gaps'}${K.gaps.length ? ` (${K.gaps.slice(0, 3).join(', ')})` : ''}`, `${K.review} ${K.review === 1 ? 'row' : 'rows'} to review`, K.helpOnlyGroups ? `${K.helpOnlyGroups} ${K.helpOnlyGroups === 1 ? 'group' : 'groups'} covered only by help articles` : '', K.total - K.clustered ? `${K.total - K.clustered} waiting to be clustered` : ''].filter(Boolean).join(' · ');
+} else none('intent', 'No keywords in the sheet yet.');
+
+// Competitor ads
+if (D.ads && D.ads.countries.length) {
+  $('ads-when').textContent = `last ${D.ads.days || 7} days · ${D.status.find(s => s.key === 'ads').when}`;
+  $('ads-grid').innerHTML = D.ads.countries.slice(0, 2).map((c, i) => `<div><h3 style="font-size:15px;margin-bottom:10px">${esc(c.name)}</h3><div class="bars" id="ads-${i}"></div></div>`).join('');
+  D.ads.countries.slice(0, 2).forEach((c, i) => bars(`ads-${i}`, c.rows.map(r => [r.brand, r.active, r.fresh ? `${r.fresh} new` : '']), us));
+} else none('ads-grid', 'No competitor data yet.');
+
+// Quick actions with a confirmation that shows the budget
+const B = D.budgets;
+const meter = (label, text, f) => `<div class="meter"><div class="top"><span>${esc(label)}</span><b>${esc(text)}</b></div><div class="t"><i class="${f > .7 ? 'w' : ''}" style="width:${Math.max(3, Math.min(100, f * 100))}%"></i></div></div>`;
+const gem = () => meter('Gemini requests today (estimated)', `${B.gemini.used} of ${B.gemini.limit} used`, B.gemini.used / B.gemini.limit);
+const dfs = () => B.dataforseo.balance === null ? meter('DataForSEO credit', 'unknown (check the credential)', 0) : meter('DataForSEO credit', `$${B.dataforseo.balance.toFixed(2)} left · about ${Math.floor(B.dataforseo.balance / 0.08)} full runs`, Math.max(0, 1 - B.dataforseo.balance));
+const ACT = {
+  health: { t: 'Check site health now', d: 'Checks key pages and the sitemap sample for status, noindex, canonicals and hreflang, and compares with the last run. Takes about a minute.', m: gem, n: 'Uses 1 Gemini request only if a critical change is found.' },
+  actions: { t: 'Update action list', d: 'The SEO agent reads the latest numbers, checks a few pages itself and rewrites this week\'s actions. Takes 1–2 minutes.', m: gem, n: 'Uses about 3–5 Gemini requests.' },
+  keywords: { t: 'Cluster new keywords', d: 'Groups the keywords in the sheet that have no cluster yet and suggests a page for each. About 5 minutes on the free tier.', m: gem, n: 'Uses 1 Gemini request per 120 new keywords.' },
+  serp: { t: 'Run SERP watch', d: 'Fetches Google\'s top 10 for up to 40 keywords and updates rankings, share of voice and AI Overview citations.', m: dfs, n: 'Costs about $0.08 (40 keywords × $0.002).' },
+};
+$('redirect-link').href = D.redirectFormUrl || '#';
+const ov = $('ov'), msg = $('qa-msg');
+let cur = null, opener = null;
+const close = () => { ov.hidden = true; if (opener) opener.focus(); };
+document.querySelectorAll('.qa button').forEach(b => b.addEventListener('click', () => {
+  cur = b.dataset.a; opener = b; const a = ACT[cur];
+  $('dlg-t').textContent = a.t; $('dlg-d').textContent = a.d; $('dlg-m').innerHTML = a.m(); $('dlg-n').textContent = a.n;
+  ov.hidden = false; $('dlg-go').focus();
+}));
+$('dlg-no').addEventListener('click', close);
+ov.addEventListener('click', e => { if (e.target === ov) close(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !ov.hidden) close(); });
+$('dlg-go').addEventListener('click', async () => {
+  const a = ACT[cur]; close(); msg.textContent = `Starting: ${a.t}…`;
+  // n8n shows webhook pages in a sandboxed frame, so the request may count as cross-origin: if the answer
+  // can't be read, send it again without reading the answer (the workflow still starts)
+  try {
+    const res = await fetch(RUN[cur], { method: 'POST' });
+    msg.textContent = res.ok ? `${a.t} started. Reload the page when it's done.` : `Couldn't start ${a.t} (${res.status}). Is the workflow active?`;
+  } catch (e) {
+    try { await fetch(RUN[cur], { method: 'POST', mode: 'no-cors' }); msg.textContent = `${a.t} sent to n8n. Reload the page when it's done.`; }
+    catch (e2) { msg.textContent = `Couldn't reach n8n: ${e2.message}`; }
+  }
+});
+
+const links = [...document.querySelectorAll('.side nav a')];
+const spy = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) links.forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id)); }), { rootMargin: '-40% 0px -55% 0px' });
+['overview', 'actions', 'rankings', 'health', 'markets', 'keywords', 'ads'].forEach(id => { const el = $(id); if (el) spy.observe(el); });
+}
+</script>
+</body>
+</html>

@@ -6,7 +6,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "parameters": {
-        "content": "## SERP watch: who ranks where\nEvery Monday: Google's top 10 for the keywords in the *Keywords* sheet (one market, max 40 keywords), via DataForSEO Live (about $0.002 per keyword). Tracks SIXT's position against rental competitors and aggregators, ads on the page and AI Overview citations. Rules decide what counts as a change: SIXT down 3+ positions, a competitor moving ahead, a lost AI Overview citation.\n\n**After import:** choose your *DataForSEO* Basic Auth credential in *Google top 10 (DataForSEO)*, and the data table *serp_positions* in *Load history* and *Save results*. Market, brands and the keyword limit are in *Settings*.",
+        "content": "## SERP watch: who ranks where\nEvery Monday: Google's top 10 for the keywords in the *Keywords* sheet (one market, max 40 keywords), via DataForSEO Live (about $0.002 per keyword). Tracks SIXT's position against rental competitors and aggregators, ads on the page and AI Overview citations. Rules decide what counts as a change: SIXT down 3+ positions, a competitor moving ahead, a lost AI Overview citation.\n\n**After import:** choose your *DataForSEO* Basic Auth credential in *Google top 10 (DataForSEO)*, and the data table *serp_positions* in *Load history* and *Save results*, and *serp_share* in *Save share of voice*. Market, brands and the keyword limit are in *Settings*.",
         "width": 1300,
         "height": 280,
         "color": 7
@@ -29,6 +29,23 @@
       ]
     },
     {
+      "name": "Run from dashboard",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "84c7cc65-c35c-5045-b0fe-71f19f405746",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "run-serp",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "n3",
+      "position": [
+        0,
+        400
+      ]
+    },
+    {
       "name": "Every Monday at 07:30",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -46,7 +63,7 @@
           ]
         }
       },
-      "id": "n3",
+      "id": "n4",
       "position": [
         0,
         200
@@ -59,7 +76,7 @@
       "parameters": {
         "jsCode": "// Settings — which market to check and whose rankings to track.\n// Domains are matched with a regular expression on the result's domain (\"www.sixt.de\"): (^|\\.)sixt\\. means\n// \"sixt.\" at the start or after a dot, so sixt.de and www.sixt.com match but not \"mysixtblog.de\".\nconst settings = {\n  // The market in the Keywords sheet, and how DataForSEO calls it\n  market: 'Germany (German)',\n  locationName: 'Germany',\n  languageName: 'German',\n  device: 'desktop',\n  // Each keyword costs one Live request ($0.002 at DataForSEO's list price): 40 keywords ≈ $0.08 a run\n  maxKeywords: 40,\n  // For spot checks: only these keywords (as in the sheet), e.g. ['sixt kundenservice', 'mietwagen münchen']. Empty = all.\n  onlyKeywords: [],\n  // Ask DataForSEO to turn Google's google.com/goto links into real URLs. With false, the site is read from the breadcrumb.\n  // Off by default: in a spot check on 6 Dec 2026 the resolved results missed sixt.de for \"sixt kundenservice\",\n  // the breadcrumb version had it at #1, as a manual Google search did.\n  resolveGotoUrls: false,\n  ourBrand: 'SIXT',\n  brands: [\n    { brand: 'SIXT', kind: 'rental', domain: '(^|\\\\.)sixt\\\\.' },\n    { brand: 'Europcar', kind: 'rental', domain: '(^|\\\\.)europcar\\\\.' },\n    { brand: 'Hertz', kind: 'rental', domain: '(^|\\\\.)hertz\\\\.' },\n    { brand: 'Avis Budget', kind: 'rental', domain: '(^|\\\\.)(avis|budget)\\\\.' },\n    { brand: 'Enterprise', kind: 'rental', domain: '(^|\\\\.)enterprise\\\\.' },\n    { brand: 'Check24', kind: 'aggregator', domain: '(^|\\\\.)check24\\\\.' },\n    { brand: 'Billiger-Mietwagen', kind: 'aggregator', domain: '(^|\\\\.)billiger-mietwagen\\\\.' },\n    { brand: 'Kayak', kind: 'aggregator', domain: '(^|\\\\.)kayak\\\\.' },\n    { brand: 'Rentalcars', kind: 'aggregator', domain: '(^|\\\\.)rentalcars\\\\.' },\n    { brand: 'Sunny Cars', kind: 'aggregator', domain: '(^|\\\\.)sunnycars\\\\.' },\n    { brand: 'Discover Cars', kind: 'aggregator', domain: '(^|\\\\.)discovercars\\\\.' },\n    { brand: 'Holiday Autos', kind: 'aggregator', domain: '(^|\\\\.)holidayautos\\\\.' },\n  ],\n  // A weekly digest: 'always', 'changes' or 'never'\n  notifyOn: 'always',\n};\nreturn [{ json: { ...settings, runId: new Date().toISOString() } }];\n"
       },
-      "id": "n4",
+      "id": "n5",
       "position": [
         220,
         100
@@ -84,7 +101,7 @@
         },
         "options": {}
       },
-      "id": "n5",
+      "id": "n6",
       "position": [
         440,
         100
@@ -97,7 +114,7 @@
       "parameters": {
         "jsCode": "// Pick keywords — the keywords of one market from the Keywords sheet, one item per keyword with the\n// DataForSEO request body. Capped by maxKeywords in Settings, because every keyword is one paid request.\nconst settings = $('Settings').first().json;\nconst normalise = k => String(k).trim().toLowerCase().replace(/\\s+/g, ' ').replace(/^\"|\"$/g, '');\n\nconst rows = $input.all().map(item => item.json).filter(r => String(r.Keyword || '').trim());\nconst seen = new Set();\nconst picked = [];\nconst only = (settings.onlyKeywords || []).map(normalise);\nfor (const r of rows) {\n  if (only.length && !only.includes(normalise(r.Keyword))) continue;\n  const market = String(r.Market || '').trim() || settings.market;\n  const k = normalise(r.Keyword);\n  if (market !== settings.market || seen.has(k)) continue;\n  seen.add(k);\n  picked.push(r);\n}\nif (picked.length === 0) return []; // no keywords for this market: the workflow stops here\n\nreturn picked.slice(0, settings.maxKeywords).map(r => ({ json: {\n  keyword: r.Keyword,                       // as written in the sheet, to update the right row\n  normalised: normalise(r.Keyword),\n  cluster: r.Cluster || '',\n  suggestedPage: r['Suggested page'] || '',\n  // Live mode takes one task per request\n  body: [{ keyword: normalise(r.Keyword), location_name: settings.locationName, language_name: settings.languageName,\n           device: settings.device, depth: 10,\n           // Google now links organic results through google.com/goto redirects; DataForSEO can resolve them to the real URL\n           resolve_goto_urls: settings.resolveGotoUrls !== false }],\n  skipped: Math.max(0, picked.length - settings.maxKeywords),\n} }));\n"
       },
-      "id": "n6",
+      "id": "n7",
       "position": [
         660,
         100
@@ -125,7 +142,7 @@
           }
         }
       },
-      "id": "n7",
+      "id": "n8",
       "position": [
         880,
         100
@@ -138,7 +155,7 @@
       "parameters": {
         "jsCode": "// Read results — turns each Google results page from DataForSEO into a few facts per keyword:\n// SIXT's organic position and URL, the best competitor, the top 3 domains, who has ads on the page,\n// and whether there is an AI Overview and whether SIXT is cited in it.\nconst settings = $('Settings').first().json;\nconst asked = $('Pick keywords').all().map(item => item.json);\nconst responses = $input.all().map(item => item.json);\n\nconst matchers = settings.brands.map(b => ({ ...b, re: new RegExp(b.domain, 'i') }));\n// Brands are matched on the registrable domain only (\"car-rental.sixt.com\" → sixt.com), so app stores and\n// download sites like \"sixt.de.aptoide.com\" or \"sixt.en.download.it\" don't count as SIXT\nconst TWO_PART = /\\.(co|com|org|net|gov|ac)\\.[a-z]{2}$/i;\nconst registrable = domain => {\n  const parts = String(domain || '').toLowerCase().replace(/^www\\./, '').split('.').filter(Boolean);\n  return parts.slice(TWO_PART.test(parts.join('.')) ? -3 : -2).join('.');\n};\nconst brandOf = domain => (matchers.find(m => m.re.test(registrable(domain))) || {}).brand || null;\n// Since late 2026 Google links organic results through google.com/goto redirects. DataForSEO resolves most of them\n// (resolve_goto_urls), but not always: then \"domain\" is google.com and the real site is only in the breadcrumb\n// (\"https://www.sixt.de › mietwagen › ...\"). Use that, and treat the URL as unknown.\nconst isGoto = o => /google\\.[a-z.]+\\/goto/i.test(String(o.url || '')) || /^(www\\.)?google\\.[a-z.]+$/i.test(String(o.domain || ''));\nconst fromBreadcrumb = b => (String(b || '').match(/^\\s*(?:https?:\\/\\/)?([a-z0-9.-]+\\.[a-z]{2,})/i) || [])[1] || '';\nfunction siteOf(o) {\n  if (!isGoto(o)) return { domain: o.domain || String(o.url || '').replace(/^https?:\\/\\//i, '').split('/')[0], url: o.url || '', resolved: true };\n  return { domain: fromBreadcrumb(o.breadcrumb) || o.website_name || o.domain || '', url: '', resolved: false };\n}\nconst clean = url => String(url || '').replace(/^https?:\\/\\//i, '').replace(/[?#].*$/, '').replace(/\\/+$/, '').toLowerCase();\n\n// Every cited source inside an AI Overview, wherever it sits (references of its elements)\nfunction citedDomains(node, found = new Set()) {\n  if (Array.isArray(node)) node.forEach(n => citedDomains(n, found));\n  else if (node && typeof node === 'object') {\n    if (node.type === 'ai_overview_reference' && node.domain) found.add(String(node.domain).toLowerCase());\n    for (const v of Object.values(node)) if (v && typeof v === 'object') citedDomains(v, found);\n  }\n  return found;\n}\n\nconst results = [];\nconst failed = [];\nlet cost = 0;\nasked.forEach((a, i) => {\n  const resp = responses[i] || {};\n  const task = (resp.tasks || [])[0];\n  cost += Number(task?.cost ?? resp.cost ?? 0) || 0;\n  if (!task || task.status_code !== 20000) {\n    failed.push({ keyword: a.keyword, reason: task?.status_message || resp.status_message || resp.error?.message || resp.message || 'no answer' });\n    return;\n  }\n  const items = (task.result || [])[0]?.items || [];\n  // DataForSEO's link to the results page exactly as it was fetched, to compare with your own Google search\n  const checkUrl = (task.result || [])[0]?.check_url || '';\n  // Organic results in page order. The position is DataForSEO's rank_group; if that is missing, the order on the page.\n  const organic = items.filter(x => x.type === 'organic')\n    .map((o, i) => ({ ...o, pos: Number(o.rank_group) || i + 1, ...siteOf(o) }))\n    .sort((x, y) => x.pos - y.pos);\n  // Best organic position per brand\n  const best = {};\n  for (const o of organic) {\n    const b = brandOf(o.domain);\n    if (b && !best[b]) best[b] = { position: o.pos, url: o.url };\n  }\n  // Which SERP features were on the page, for checking the data (\"organic:8, paid:4, ai_overview:1, ...\")\n  // Data check: Google never fills its top 10 with one site, so 4+ results from one domain means the page wasn't\n  // read correctly (seen on 6 Dec: gelbeseiten.de 9 times for \"sixt kundenservice\"). Such keywords are flagged and\n  // left out of share of voice, \"not in top 10\" and changes.\n  const perDomain = {};\n  // Tracked brands are left out: Google can show a brand's own site several times for its own searches (\"sixt app\")\n  for (const o of organic) { if (brandOf(o.domain)) continue; const d = registrable(o.domain); perDomain[d] = (perDomain[d] || 0) + 1; }\n  const [topDomain, topCount] = Object.entries(perDomain).sort((x, y) => y[1] - x[1])[0] || ['', 0];\n  const suspicious = topCount >= 4 ? `${topDomain} ${topCount} times in the top 10` : '';\n  const types = {};\n  for (const x of items) types[x.type] = (types[x.type] || 0) + 1;\n  const ours = best[settings.ourBrand] || null;\n  const rivals = Object.entries(best).filter(([b]) => b !== settings.ourBrand).sort((x, y) => x[1].position - y[1].position);\n  const ads = [...new Set(items.filter(x => x.type === 'paid').map(x => brandOf(x.domain) || String(x.domain || '').replace(/^www\\./, '')))];\n  const ai = items.find(x => x.type === 'ai_overview');\n  const cited = ai ? [...citedDomains(ai)] : [];\n  const citedBrands = [...new Set(cited.map(brandOf).filter(Boolean))];\n  results.push({\n    keyword: a.keyword,\n    normalised: a.normalised,\n    cluster: a.cluster,\n    ourPosition: ours ? ours.position : 0,           // 0 = not in the top 10\n    ourUrl: ours ? ours.url : '',\n    rivalBrand: rivals.length ? rivals[0][0] : '',\n    rivalPosition: rivals.length ? rivals[0][1].position : 0,\n    positions: Object.fromEntries(Object.entries(best).map(([b, v]) => [b, v.position])),\n    top3: organic.slice(0, 3).map(o => String(o.domain || '').replace(/^www\\./, '')),\n    ads,\n    aiOverview: !!ai,\n    oursCited: citedBrands.includes(settings.ourBrand),\n    citedBrands,\n    // Does Google rank the page the keyword workflow suggested?\n    // Only when the real URL is known (an unresolved goto link hides it)\n    matchesSuggestion: ours && ours.url && a.suggestedPage ? (clean(ours.url) === clean(a.suggestedPage) ? 'yes' : 'no') : '',\n    unresolved: organic.filter(o => !o.resolved).length,\n    organicCount: organic.length,\n    suspicious,\n    checkUrl,\n    features: Object.entries(types).map(([t, c]) => `${t}:${c}`).join(', '),\n    topDomains: organic.slice(0, 10).map(o => `${o.pos}. ${String(o.domain).replace(/^www\\./, '')}`).join(' | '),\n  });\n});\n\nreturn [{ json: { results, failed, cost: Math.round(cost * 10000) / 10000, skipped: asked[0]?.skipped || 0 } }];\n"
       },
-      "id": "n8",
+      "id": "n9",
       "position": [
         1100,
         100
@@ -158,7 +175,7 @@
         "returnAll": true
       },
       "alwaysOutputData": true,
-      "id": "n9",
+      "id": "n10",
       "position": [
         1320,
         100
@@ -171,7 +188,7 @@
       "parameters": {
         "jsCode": "// Compare with last run — what moved since the previous check, decided by fixed thresholds.\nconst DROP = 3; // SIXT lost at least this many positions (or left the top 10): critical\nconst GAIN = 3; // SIXT gained at least this many positions (or entered the top 10): good news\nconst settings = $('Settings').first().json;\nconst us = settings.ourBrand;\nconst { results, failed, cost, skipped } = $('Read results').first().json;\nconst history = $('Load history').all().map(item => item.json)\n  .filter(r => r.keyword && r.run_id && r.run_id !== 'example' && r.run_id !== settings.runId);\n\nconst lastRun = history.reduce((max, r) => (r.run_id > max ? r.run_id : max), '');\nconst previous = {};\nfor (const r of history.filter(r => r.run_id === lastRun)) previous[String(r.keyword).toLowerCase()] = r;\n\nconst pos = p => (Number(p) > 0 ? `#${p}` : 'not in top 10');\nconst changes = [];\nif (lastRun) {\n  for (const r of results) {\n    const prev = previous[r.normalised];\n    if (!prev || r.suspicious) continue;\n    const before = Number(prev.sixt_position) || 0;\n    const now = r.ourPosition;\n    const was = before || 11; // \"not in top 10\" counts as 11 for the arithmetic\n    const is = now || 11;\n    if (is - was >= DROP) {\n      changes.push({ keyword: r.keyword, kind: 'drop', critical: true, message: `${us} ${pos(before)} → ${pos(now)} for \"${r.keyword}\"` });\n    } else if (was - is >= GAIN) {\n      changes.push({ keyword: r.keyword, kind: 'gain', critical: false, message: `${us} ${pos(before)} → ${pos(now)} for \"${r.keyword}\"` });\n    }\n    // A competitor that was behind SIXT is now ahead of it\n    const prevRival = Number(prev.competitor_position) || 0;\n    const rivalAhead = r.rivalPosition && r.rivalPosition < is;\n    const wasAhead = prevRival && prevRival < was;\n    if (rivalAhead && !wasAhead && before) {\n      changes.push({ keyword: r.keyword, kind: 'overtaken', critical: true,\n        message: `${r.rivalBrand} (#${r.rivalPosition}) now ranks above ${us} (${pos(now)}) for \"${r.keyword}\"` });\n    }\n    const citedBefore = String(prev.sixt_in_ai_overview) === 'true';\n    if (citedBefore && r.aiOverview && !r.oursCited) {\n      changes.push({ keyword: r.keyword, kind: 'ai citation lost', critical: false, message: `${us} no longer cited in the AI Overview for \"${r.keyword}\"` });\n    }\n  }\n}\n\nreturn [{ json: { results, failed, cost, skipped, changes, previousRun: lastRun || null } }];\n"
       },
-      "id": "n10",
+      "id": "n11",
       "position": [
         1540,
         100
@@ -182,9 +199,9 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "// Prepare rows — exactly the columns of the serp_positions data table, one row per keyword.\nconst settings = $('Settings').first().json;\nconst { results } = $input.first().json;\nreturn results.map(r => ({ json: {\n  run_id: settings.runId,\n  keyword: r.normalised,\n  cluster: r.cluster,\n  sixt_position: r.ourPosition,          // 0 = not in the top 10\n  sixt_url: r.ourUrl,\n  best_competitor: r.rivalBrand,\n  competitor_position: r.rivalPosition,  // 0 = no tracked competitor in the top 10\n  top3: r.top3.join(' | '),\n  ads_by: r.ads.join(' | '),\n  ai_overview: r.aiOverview,\n  sixt_in_ai_overview: r.oursCited,\n  ranking_page_matches: r.matchesSuggestion,\n} }));\n"
+        "jsCode": "// Prepare rows — exactly the columns of the serp_positions data table, one row per keyword.\nconst settings = $('Settings').first().json;\nconst { results } = $input.first().json;\nreturn results.map(r => ({ json: {\n  run_id: settings.runId,\n  keyword: r.normalised,\n  cluster: r.cluster,\n  sixt_position: r.suspicious ? -1 : r.ourPosition,          // 0 = not in the top 10, -1 = page misread, not counted\n  sixt_url: r.ourUrl,\n  best_competitor: r.rivalBrand,\n  competitor_position: r.suspicious ? -1 : r.rivalPosition,  // 0 = no tracked competitor in the top 10\n  top3: r.top3.join(' | '),\n  ads_by: r.ads.join(' | '),\n  ai_overview: r.aiOverview,\n  sixt_in_ai_overview: r.oursCited,\n  ranking_page_matches: r.matchesSuggestion,\n} }));\n"
       },
-      "id": "n11",
+      "id": "n12",
       "position": [
         1760,
         -100
@@ -209,7 +226,7 @@
         },
         "options": {}
       },
-      "id": "n12",
+      "id": "n13",
       "position": [
         1980,
         -100
@@ -220,9 +237,9 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "// Rows for the sheet — the ranking columns of the Keywords tab, matched on \"Keyword\".\nconst settings = $('Settings').first().json;\nconst { results } = $input.first().json;\nconst checkedAt = new Date().toISOString().slice(0, 16).replace('T', ' ');\nconst us = settings.ourBrand;\n\nreturn results.map(r => ({ json: {\n  Keyword: r.keyword,\n  [`${us} position`]: r.ourPosition || 'not in top 10',\n  [`${us} ranking page`]: r.ourUrl,\n  'Ranks suggested page?': r.matchesSuggestion,\n  'Best competitor': r.rivalBrand ? `${r.rivalBrand} #${r.rivalPosition}` : '',\n  'Ads on page': r.ads.join(', '),\n  'AI Overview': !r.aiOverview ? 'no' : r.oursCited ? `yes, ${us} cited` : `yes, ${us} not cited`,\n  'SERP checked (UTC)': checkedAt,\n} }));\n"
+        "jsCode": "// Rows for the sheet — the ranking columns of the Keywords tab, matched on \"Keyword\".\nconst settings = $('Settings').first().json;\nconst { results } = $input.first().json;\nconst checkedAt = new Date().toISOString().slice(0, 16).replace('T', ' ');\nconst us = settings.ourBrand;\n\nreturn results.map(r => ({ json: r.suspicious ? {\n  Keyword: r.keyword,\n  [`${us} position`]: 'not counted (page misread)',\n  [`${us} ranking page`]: '', 'Ranks suggested page?': '', 'Best competitor': '', 'Ads on page': '', 'AI Overview': '',\n  'SERP checked (UTC)': checkedAt,\n} : {\n  Keyword: r.keyword,\n  [`${us} position`]: r.ourPosition || 'not in top 10',\n  [`${us} ranking page`]: r.ourUrl,\n  'Ranks suggested page?': r.matchesSuggestion,\n  'Best competitor': r.rivalBrand ? `${r.rivalBrand} #${r.rivalPosition}` : '',\n  'Ads on page': r.ads.join(', '),\n  'AI Overview': !r.aiOverview ? 'no' : r.oursCited ? `yes, ${us} cited` : `yes, ${us} not cited`,\n  'SERP checked (UTC)': checkedAt,\n} }));\n"
       },
-      "id": "n13",
+      "id": "n14",
       "position": [
         1760,
         100
@@ -255,7 +272,7 @@
           "schema": []
         }
       },
-      "id": "n14",
+      "id": "n15",
       "position": [
         1980,
         100
@@ -266,9 +283,9 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "// Summary — share of voice per brand, the changes, and a Telegram message (HTML) laid out for a phone.\n//\n// Share of voice = the estimated share of all organic top-10 clicks that goes to a brand, using a fixed\n// click-through curve by position (the CTR numbers below are a common rule of thumb, not SIXT data).\n// It makes positions comparable across brands: #1 on ten keywords beats #9 on twenty. All brands and\n// all other sites together add up to 100%.\nconst CTR = { 1: 0.28, 2: 0.15, 3: 0.10, 4: 0.07, 5: 0.05, 6: 0.04, 7: 0.03, 8: 0.025, 9: 0.02, 10: 0.02 };\nconst MAX_LINES = 8;\nconst settings = $('Settings').first().json;\nconst us = settings.ourBrand;\nconst { results: all, failed, cost, skipped, changes, previousRun } = $('Compare with last run').first().json;\n// Keywords whose results page failed the data check are reported, not counted\nconst doubtful = all.filter(r => r.suspicious);\nconst results = all.filter(r => !r.suspicious);\n\n// DataForSEO errors arrive as a long JSON string: keep only its status_message\n// (it may be escaped once more: \\\"status_message\\\":\\\"...\\\")\nconst shortReason = r => {\n  const m = String(r).match(/\\\\?\"status_message\\\\?\"\\s*:\\s*\\\\?\"(.*?)\\\\?\"/);\n  return (m ? m[1] : String(r)).replace(/\\\\+\\//g, '/').slice(0, 200);\n};\nconst esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst n = results.length;\nconst allClicks = n * Object.values(CTR).reduce((s, c) => s + c, 0);\n\n// ---------- Share of voice ----------\nconst brands = settings.brands.map(b => {\n  const ps = results.map(r => r.positions[b.brand]).filter(Boolean);\n  const clicks = ps.reduce((s, p) => s + (CTR[p] || 0), 0);\n  return { brand: b.brand, kind: b.kind, top3: ps.filter(p => p <= 3).length, top10: ps.length,\n    avg: ps.length ? ps.reduce((s, p) => s + p, 0) / ps.length : null,\n    visibility: allClicks ? Math.round(1000 * clicks / allClicks) / 10 : 0 };\n}).filter(b => b.top10 > 0).sort((a, b) => b.visibility - a.visibility);\n\nconst missing = results.filter(r => !r.ourPosition && r.organicCount > 0).map(r => r.keyword);\nconst ai = results.filter(r => r.aiOverview);\nconst aiCited = ai.filter(r => r.oursCited);\nconst wrongPage = results.filter(r => r.matchesSuggestion === 'no');\n// A results page without organic results means the data isn't what we expect: say so instead of reporting \"not ranking\"\nconst noOrganic = results.filter(r => r.organicCount === 0);\nconst unresolved = results.reduce((s, r) => s + (r.unresolved || 0), 0);\n\n// ---------- Plain report (n8n) ----------\nconst report = [\n  `SERP watch – ${settings.locationName}, ${n} keywords (${settings.device})`,\n  previousRun ? `Compared with ${previousRun.slice(0, 16).replace('T', ' ')} UTC` : 'First run: baseline saved.',\n  '', 'SHARE OF VOICE (estimated share of organic top-10 clicks; other sites make up the rest)',\n  ...brands.map(b => `  ${b.brand.padEnd(20)} ${String(b.visibility).padStart(5)}%  top 3: ${b.top3}, top 10: ${b.top10}, avg #${b.avg.toFixed(1)}`),\n  '', 'CHANGES', ...(changes.length ? changes.map(c => `  ${c.critical ? '!' : '+'} ${c.message}`) : ['  none']),\n  '', `${us} NOT IN TOP 10 (${missing.length}): ${missing.join(', ') || '–'}`,\n  `AI OVERVIEW on ${ai.length} of ${n} keywords; ${us} cited in ${aiCited.length}`,\n  `GOOGLE RANKS ANOTHER ${us} PAGE THAN SUGGESTED: ${wrongPage.map(r => `${r.keyword} → ${r.ourUrl}`).join('; ') || '–'}`,\n  ...(failed.length ? ['', `FAILED (${failed.length}): ${failed.slice(0, 5).map(f => `${f.keyword}: ${f.reason}`).join('; ')}`] : []),\n  ...(doubtful.length ? ['', `DATA CHECK FAILED (${doubtful.length}, not counted): ${doubtful.map(r => `${r.keyword} (${r.suspicious})`).join('; ')}`] : []),\n  '', 'PER KEYWORD (for checking)', ...all.map(r => `  ${r.keyword}: ${r.organicCount} organic [${r.topDomains}] · features: ${r.features}` +\n    (r.checkUrl ? `\\n    as fetched: ${r.checkUrl}` : '')),\n  `Cost: $${cost} (DataForSEO)${skipped ? `; ${skipped} keywords over the limit were skipped` : ''}`,\n].join('\\n');\n\n// ---------- Telegram message ----------\nlet today;\ntry { today = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Berlin' }); }\ncatch (e) { today = new Date().toISOString().slice(0, 10); }\nconst crit = changes.filter(c => c.critical);\nconst warn = changes.filter(c => c.kind === 'ai citation lost');\nconst good = changes.filter(c => c.kind === 'gain');\nconst bullets = (list, icon) => [...list.slice(0, MAX_LINES).map(c => `${icon} ${esc(c.message)}`),\n  ...(list.length > MAX_LINES ? [`… and ${list.length - MAX_LINES} more in n8n`] : [])];\nconst table = ['Brand         Share  Top3 Top10',\n  ...brands.slice(0, 8).map(b => `${b.brand.slice(0, 13).padEnd(13)} ${(b.visibility.toFixed(1) + '%').padStart(6)} ${String(b.top3).padStart(4)} ${String(b.top10).padStart(5)}`)];\nconst message = [\n  `🔎 <b>SERP watch</b> · ${esc(settings.locationName)} · ${n} keywords${doubtful.length ? ` (+${doubtful.length} not counted)` : ''}`,\n  `<i>${esc(today)} · Google top 10 via DataForSEO · cost $${cost}</i>`,\n  '', '<b>Changes</b>',\n  ...(!previousRun ? ['First run: this week is the baseline. Changes are reported from the next run.']\n    : changes.length ? [...bullets(crit, '🔴'), ...bullets(warn, '🟠'), ...bullets(good, '🟢')] : ['No notable moves since the last run.']),\n  '', '<b>Share of voice</b> <i>(estimated share of organic top-10 clicks)</i>', `<pre>${esc(table.join('\\n'))}</pre>`,\n  `${us} not in the top 10 for <b>${missing.length}</b> of ${n}${missing.length ? ': ' + esc(missing.slice(0, 5).join(', ')) + (missing.length > 5 ? ', …' : '') : ''}`,\n  `AI Overview on <b>${ai.length}</b> keywords · ${us} cited in <b>${aiCited.length}</b>`,\n  ...(wrongPage.length ? [`Google ranks a different ${us} page than suggested for <b>${wrongPage.length}</b> keywords`] : []),\n  ...(doubtful.length ? [`⚠️ <b>${doubtful.length}</b> keywords not counted: their results page looks misread (${esc(doubtful.slice(0, 3).map(r => r.keyword).join(', '))}${doubtful.length > 3 ? ', …' : ''})`] : []),\n  ...(unresolved ? [`<i>${unresolved} results came as Google redirect links: site taken from the breadcrumb, page URL unknown</i>`] : []),\n  ...(noOrganic.length ? ['', `⚠️ ${noOrganic.length} results pages had no organic results – positions for those keywords are unknown, not \"not ranking\"`] : []),\n  ...(failed.length ? ['', `⚠️ ${failed.length} keywords failed: ${esc(shortReason(failed[0].reason))}`] : []),\n  '', '<i>Per keyword: SEO Overview sheet → Keywords tab</i>',\n].join('\\n');\n\nconst notify = settings.notifyOn === 'always' || (settings.notifyOn === 'changes' && (changes.length > 0 || failed.length > 0));\nreturn [{ json: { notify, report, message, visibility: brands, changes: changes.length, failed: failed.length } }];\n"
+        "jsCode": "// Summary — share of voice per brand, the changes, and a Telegram message (HTML) laid out for a phone.\n//\n// Share of voice = the estimated share of all organic top-10 clicks that goes to a brand, using a fixed\n// click-through curve by position (the CTR numbers below are a common rule of thumb, not SIXT data).\n// It makes positions comparable across brands: #1 on ten keywords beats #9 on twenty. All brands and\n// all other sites together add up to 100%.\nconst CTR = { 1: 0.28, 2: 0.15, 3: 0.10, 4: 0.07, 5: 0.05, 6: 0.04, 7: 0.03, 8: 0.025, 9: 0.02, 10: 0.02 };\nconst MAX_LINES = 8;\nconst settings = $('Settings').first().json;\nconst us = settings.ourBrand;\nconst { results: all, failed, cost, skipped, changes, previousRun } = $('Compare with last run').first().json;\n// Keywords whose results page failed the data check are reported, not counted\nconst doubtful = all.filter(r => r.suspicious);\nconst results = all.filter(r => !r.suspicious);\n\n// DataForSEO errors arrive as a long JSON string: keep only its status_message\n// (it may be escaped once more: \\\"status_message\\\":\\\"...\\\")\nconst shortReason = r => {\n  const m = String(r).match(/\\\\?\"status_message\\\\?\"\\s*:\\s*\\\\?\"(.*?)\\\\?\"/);\n  return (m ? m[1] : String(r)).replace(/\\\\+\\//g, '/').slice(0, 200);\n};\nconst esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst n = results.length;\nconst allClicks = n * Object.values(CTR).reduce((s, c) => s + c, 0);\n\n// ---------- Share of voice ----------\nconst brands = settings.brands.map(b => {\n  const ps = results.map(r => r.positions[b.brand]).filter(Boolean);\n  const clicks = ps.reduce((s, p) => s + (CTR[p] || 0), 0);\n  return { brand: b.brand, kind: b.kind, top3: ps.filter(p => p <= 3).length, top10: ps.length,\n    avg: ps.length ? ps.reduce((s, p) => s + p, 0) / ps.length : null,\n    visibility: allClicks ? Math.round(1000 * clicks / allClicks) / 10 : 0 };\n}).filter(b => b.top10 > 0).sort((a, b) => b.visibility - a.visibility);\n\nconst missing = results.filter(r => !r.ourPosition && r.organicCount > 0).map(r => r.keyword);\nconst ai = results.filter(r => r.aiOverview);\nconst aiCited = ai.filter(r => r.oursCited);\nconst wrongPage = results.filter(r => r.matchesSuggestion === 'no');\n// A results page without organic results means the data isn't what we expect: say so instead of reporting \"not ranking\"\nconst noOrganic = results.filter(r => r.organicCount === 0);\nconst unresolved = results.reduce((s, r) => s + (r.unresolved || 0), 0);\n\n// ---------- Plain report (n8n) ----------\nconst report = [\n  `SERP watch – ${settings.locationName}, ${n} keywords (${settings.device})`,\n  previousRun ? `Compared with ${previousRun.slice(0, 16).replace('T', ' ')} UTC` : 'First run: baseline saved.',\n  '', 'SHARE OF VOICE (estimated share of organic top-10 clicks; other sites make up the rest)',\n  ...brands.map(b => `  ${b.brand.padEnd(20)} ${String(b.visibility).padStart(5)}%  top 3: ${b.top3}, top 10: ${b.top10}, avg #${b.avg.toFixed(1)}`),\n  '', 'CHANGES', ...(changes.length ? changes.map(c => `  ${c.critical ? '!' : '+'} ${c.message}`) : ['  none']),\n  '', `${us} NOT IN TOP 10 (${missing.length}): ${missing.join(', ') || '–'}`,\n  `AI OVERVIEW on ${ai.length} of ${n} keywords; ${us} cited in ${aiCited.length}`,\n  `GOOGLE RANKS ANOTHER ${us} PAGE THAN SUGGESTED: ${wrongPage.map(r => `${r.keyword} → ${r.ourUrl}`).join('; ') || '–'}`,\n  ...(failed.length ? ['', `FAILED (${failed.length}): ${failed.slice(0, 5).map(f => `${f.keyword}: ${f.reason}`).join('; ')}`] : []),\n  ...(doubtful.length ? ['', `DATA CHECK FAILED (${doubtful.length}, not counted): ${doubtful.map(r => `${r.keyword} (${r.suspicious})`).join('; ')}`] : []),\n  '', 'PER KEYWORD (for checking)', ...all.map(r => `  ${r.keyword}: ${r.organicCount} organic [${r.topDomains}] · features: ${r.features}` +\n    (r.checkUrl ? `\\n    as fetched: ${r.checkUrl}` : '')),\n  `Cost: $${cost} (DataForSEO)${skipped ? `; ${skipped} keywords over the limit were skipped` : ''}`,\n].join('\\n');\n\n// ---------- Telegram message ----------\nlet today;\ntry { today = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Berlin' }); }\ncatch (e) { today = new Date().toISOString().slice(0, 10); }\nconst crit = changes.filter(c => c.critical);\nconst warn = changes.filter(c => c.kind === 'ai citation lost');\nconst good = changes.filter(c => c.kind === 'gain');\nconst bullets = (list, icon) => [...list.slice(0, MAX_LINES).map(c => `${icon} ${esc(c.message)}`),\n  ...(list.length > MAX_LINES ? [`… and ${list.length - MAX_LINES} more in n8n`] : [])];\nconst table = ['Brand         Share  Top3 Top10',\n  ...brands.slice(0, 8).map(b => `${b.brand.slice(0, 13).padEnd(13)} ${(b.visibility.toFixed(1) + '%').padStart(6)} ${String(b.top3).padStart(4)} ${String(b.top10).padStart(5)}`)];\nconst message = [\n  `🔎 <b>SERP watch</b> · ${esc(settings.locationName)} · ${n} keywords${doubtful.length ? ` (+${doubtful.length} not counted)` : ''}`,\n  `<i>${esc(today)} · Google top 10 via DataForSEO · cost $${cost}</i>`,\n  '', '<b>Changes</b>',\n  ...(!previousRun ? ['First run: this week is the baseline. Changes are reported from the next run.']\n    : changes.length ? [...bullets(crit, '🔴'), ...bullets(warn, '🟠'), ...bullets(good, '🟢')] : ['No notable moves since the last run.']),\n  '', '<b>Share of voice</b> <i>(estimated share of organic top-10 clicks)</i>', `<pre>${esc(table.join('\\n'))}</pre>`,\n  `${us} not in the top 10 for <b>${missing.length}</b> of ${n}${missing.length ? ': ' + esc(missing.slice(0, 5).join(', ')) + (missing.length > 5 ? ', …' : '') : ''}`,\n  `AI Overview on <b>${ai.length}</b> keywords · ${us} cited in <b>${aiCited.length}</b>`,\n  ...(wrongPage.length ? [`Google ranks a different ${us} page than suggested for <b>${wrongPage.length}</b> keywords`] : []),\n  ...(doubtful.length ? [`⚠️ <b>${doubtful.length}</b> keywords not counted: their results page looks misread (${esc(doubtful.slice(0, 3).map(r => r.keyword).join(', '))}${doubtful.length > 3 ? ', …' : ''})`] : []),\n  ...(unresolved ? [`<i>${unresolved} results came as Google redirect links: site taken from the breadcrumb, page URL unknown</i>`] : []),\n  ...(noOrganic.length ? ['', `⚠️ ${noOrganic.length} results pages had no organic results – positions for those keywords are unknown, not \"not ranking\"`] : []),\n  ...(failed.length ? ['', `⚠️ ${failed.length} keywords failed: ${esc(shortReason(failed[0].reason))}`] : []),\n  '', '<i>Per keyword: SEO Overview sheet → Keywords tab</i>',\n].join('\\n');\n\nconst notify = settings.notifyOn === 'always' || (settings.notifyOn === 'changes' && (changes.length > 0 || failed.length > 0));\nreturn [{ json: { notify, report, message, visibility: brands, counted: n, changes: changes.length, failed: failed.length } }];\n"
       },
-      "id": "n15",
+      "id": "n16",
       "position": [
         1760,
         300
@@ -288,7 +305,7 @@
           },
           "conditions": [
             {
-              "id": "c15",
+              "id": "c16",
               "leftValue": "={{ $json.notify }}",
               "rightValue": "",
               "operator": {
@@ -302,7 +319,7 @@
         },
         "options": {}
       },
-      "id": "n16",
+      "id": "n17",
       "position": [
         1980,
         300
@@ -320,10 +337,48 @@
           "parse_mode": "HTML"
         }
       },
-      "id": "n17",
+      "id": "n18",
       "position": [
         2200,
         240
+      ]
+    },
+    {
+      "name": "Share rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Share rows — share of voice per brand for this run, for the dashboard and its trend (data table serp_share).\nconst settings = $('Settings').first().json;\nconst { visibility } = $input.first().json;\nconst keywords = $('Summary').first().json.counted;\nreturn visibility.map(b => ({ json: {\n  run_id: settings.runId, brand: b.brand, kind: b.kind, share: b.visibility, top3: b.top3, top10: b.top10, keywords,\n} }));\n"
+      },
+      "id": "n19",
+      "position": [
+        1980,
+        480
+      ]
+    },
+    {
+      "name": "Save share of voice",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "n20",
+      "position": [
+        2200,
+        480
       ]
     }
   ],
@@ -333,6 +388,44 @@
         [
           {
             "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run from dashboard": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary": {
+      "main": [
+        [
+          {
+            "node": "Share rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Share rows": {
+      "main": [
+        [
+          {
+            "node": "Save share of voice",
             "type": "main",
             "index": 0
           }
@@ -453,17 +546,6 @@
         [
           {
             "node": "Write rankings to the sheet",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Summary": {
-      "main": [
-        [
-          {
-            "node": "Send message?",
             "type": "main",
             "index": 0
           }

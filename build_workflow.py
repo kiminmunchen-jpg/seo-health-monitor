@@ -6,6 +6,7 @@
 Edit the scripts in src/, run the tests, then rebuild: the JSON is generated, not edited by hand.
 """
 import json
+import uuid
 import sys
 from pathlib import Path
 
@@ -79,6 +80,9 @@ def build(profile):
     nodes = [
         {"id": "t1", "name": "Run manually", "type": "n8n-nodes-base.manualTrigger", "typeVersion": 1,
          "position": [0, 0], "parameters": {}},
+        {"id": "t3", "name": "Run from dashboard", "type": "n8n-nodes-base.webhook", "typeVersion": 2,
+         "position": [0, 400], "webhookId": str(uuid.uuid5(uuid.NAMESPACE_URL, "seo-health-monitor/run-health")),
+         "parameters": {"httpMethod": "POST", "path": "run-health", "responseMode": "onReceived", "options": {}}},
         {"id": "t2", "name": "Every day at 06:00", "type": "n8n-nodes-base.scheduleTrigger", "typeVersion": 1.2,
          "position": [0, 200], "parameters": {"rule": {"interval": [{"triggerAtHour": 6}]}}},
         code("s1", "Settings", "settings.js", 220, 100),
@@ -152,7 +156,7 @@ def build(profile):
     ]
 
     edges = [
-        ("Run manually", 0, "Settings"), ("Every day at 06:00", 0, "Settings"),
+        ("Run manually", 0, "Settings"), ("Every day at 06:00", 0, "Settings"), ("Run from dashboard", 0, "Settings"),
         ("Settings", 0, "Load history"), ("Load history", 0, "Fetch robots.txt"),
         ("Fetch robots.txt", 0, "Read robots.txt"), ("Read robots.txt", 0, "Fetch sitemap"),
         ("Fetch sitemap", 0, "Read sitemap"), ("Read sitemap", 0, "Is it a sitemap index?"),

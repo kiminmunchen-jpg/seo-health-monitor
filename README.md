@@ -115,7 +115,7 @@ To monitor your own site, edit the **Settings** node: `robotsUrl` (or `sitemapUr
 
 ## More workflows for an SEO team
 
-Five more workflows in [`workflows/`](workflows/), each in its own file and built from the same kind of tested Code-node scripts in [`src/`](src/):
+Seven more workflows in [`workflows/`](workflows/), each in its own file and built from the same kind of tested Code-node scripts in [`src/`](src/):
 
 | Workflow | What it does | Runs | Needs |
 |---|---|---|---|
@@ -123,9 +123,14 @@ Five more workflows in [`workflows/`](workflows/), each in its own file and buil
 | [Keyword clustering](workflows/keyword-clustering.json) | The team adds keywords to a *Keywords* tab in a Google Sheet. Every Monday, Gemini groups the new ones and labels each group's search intent with a one-line reason; the workflow checks the answer against the input (nothing invented, nothing lost). Plain rules then find the best existing page from the site's sitemaps: synonyms (transporter = umzugswagen = LKW), no page about another city, vehicle type or special service, groups that mix places split per place. Weak matches are flagged for review; only real misses are reported as content gaps. Results are written back to the sheet. A form handles one-off lists. | Weekly (sheet) or on demand (form) | Gemini API key (free tier); a Google service account with the sheet shared to it |
 | [Market watchdog](workflows/market-watchdog.json) | robots.txt and the first sitemap of every market domain, every morning. Shows the changed robots.txt lines and alerts when Googlebot gets blocked, robots.txt starts failing, or a sitemap breaks or shrinks by half. | Daily | Nothing |
 | [Competitor ad monitor](workflows/competitor-ads.json) | Active and new Google ads per brand, country and format, how often they were shown and where (Search, YouTube, …), from Google's public [Ads Transparency dataset](https://console.cloud.google.com/marketplace/product/bigquery-public-data/google-ads-transparency-center) in BigQuery (EEA and Turkey). Fixed thresholds decide what is a notable change. Gemini writes a short summary, and a fact check removes every line whose numbers, brands or surfaces don't match the data before it is sent. | Weekly | Google Cloud project (free BigQuery sandbox) |
+| [Action list agent](workflows/action-list.json) | An AI agent reads the same numbers as the dashboard, may fetch up to three of the site's own pages with a read-only tool, and writes 5–8 actions with priority, owner, evidence and a next step. Every action is checked against the facts and the fetched pages before it is saved; actions with invented numbers or outside URLs are removed. | Weekly or from the dashboard | Gemini API key (free tier) |
 | [SERP watch](workflows/serp-watch.json) | Google's top 10 for the keywords in the sheet, via [DataForSEO](https://dataforseo.com/) (about $0.002 per keyword). SIXT's position against rental brands and aggregators, ads on the page, AI Overview citations, an estimated share of voice, and whether Google ranks the page the keyword workflow suggested. Alerts when SIXT drops 3+ positions, a competitor moves ahead, or an AI Overview citation is lost. | Weekly | DataForSEO account (free $1 credit to start) |
 
-Data tables to create first (import the CSV, then delete the example row): [`market_watch`](data/market_watch.csv), [`keyword_clusters`](data/keyword_clusters.csv), [`competitor_ads`](data/competitor_ads.csv), [`serp_positions`](data/serp_positions.csv).
+Data tables to create first (import the CSV, then delete the example row): [`market_watch`](data/market_watch.csv), [`keyword_clusters`](data/keyword_clusters.csv), [`competitor_ads`](data/competitor_ads.csv), [`serp_positions`](data/serp_positions.csv), [`serp_share`](data/serp_share.csv), [`action_items`](data/action_items.csv).
+
+### SEO Command Center
+
+A dashboard served by n8n itself: [`command-center.json`](workflows/command-center.json) answers `GET /webhook/seo-dashboard` with one HTML page. On every visit it reads the latest rows of all data tables and the Keywords sheet and turns them into numbers with fixed rules ([`src/lib/dashboard_data.js`](src/lib/dashboard_data.js), shared with the action-list agent so both see the same facts): a headline written from the numbers, a status light per workflow (orange when a source is older than it should be), share of voice, keyword rankings with filters, site health, markets, keywords and competitor ads, and the agent's action list. Quick actions start the other workflows through their own webhooks, after a confirmation that shows the Gemini or DataForSEO budget they use. Nothing is exposed to the internet: it runs on the same machine as n8n. n8n shows HTML webhook responses inside a sandboxed frame (since 1.103), which the page is built for.
 
 The same principle runs through all of them: **rules decide, AI explains.** Thresholds, matching and validation are plain code with tests; the language model only groups keywords or writes summaries, and its output is checked before it is used.
 
@@ -140,7 +145,7 @@ Every workflow was run against live SIXT data, and each run that went wrong beca
 - **Open-ended numbers.** The most-shown ads have no upper bound in Google's data; adding them up overflowed in BigQuery and, after the first fix, produced reversed ranges. They are now reported as "1.2M+".
 
 ```
-python3 build_team_workflows.py    # rebuild the five workflow files
+python3 build_team_workflows.py    # rebuild the team workflows, the dashboard and the action-list agent
 ```
 
 ## Development

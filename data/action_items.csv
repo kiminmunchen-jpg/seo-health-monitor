@@ -1,0 +1,2 @@
+run_id,rank,priority,title,owner,area,evidence,next_step,is_guess
+example,1,high,Example action,SEO,Rankings,Example evidence with 3 numbers,Example next step,false
