@@ -80,10 +80,11 @@ const settings = { sitemapUrl: '', robotsUrl: 'https://example.de/robots.txt', k
 // It also uses the common mistake "en-UK".
 const keyResponses = {
   [DE]: http(200, page(canon(DE) + alt('de-DE', DE) + alt('en-GB', UK) + alt('fr-FR', FR) + alt('it-IT', IT) +
-    alt('es-ES', ES) + alt('en-UK', UK))),
+    alt('es-ES', ES) + alt('en-UK', UK) + alt('bg-BG', 'https://example.bg/'))),
   [UK]: http(200, page(canon(UK) + alt('de-DE', DE) + alt('en-GB', UK))),
   [FR]: http(200, page(canon(FR) + alt('fr-FR', FR))),
   [IT]: http(404, 'Not found'),
+  'https://example.bg/': http(301, '', { Location: 'https://example.com/?market=169' }),
   [ES]: http(200, page(canon('https://example.com/es/') + alt('de-DE', DE) + alt('es-ES', ES))),
 };
 
@@ -104,6 +105,7 @@ assert.ok(msgs.some(m => m.includes('hreflang fr-FR') && m.includes('no return t
 assert.ok(msgs.some(m => m.includes('hreflang it-IT') && m.includes('returns 404')), 'broken alternate flagged');
 assert.ok(msgs.some(m => m.includes('hreflang es-ES') && m.includes('canonical to another URL')), 'canonical conflict flagged');
 assert.ok(!msgs.some(m => m.includes('hreflang en-GB →')), 'healthy alternate not flagged');
+assert.ok(msgs.some(m => m.includes('hreflang bg-BG') && m.includes('returns 301 → https://example.com/?market=169')), 'redirect target shown');
 assert.ok(run1.summary.report.includes('First run'));
 assert.strictEqual(run1.summary.notify, false, 'first run does not alert');
 assert.deepStrictEqual(Object.keys(run1.rows[0]).sort(), ['canonical', 'checked_at', 'h1', 'hreflang_count', 'issue_count',
@@ -131,6 +133,26 @@ assert.strictEqual(run2.summary.notify, true, 'critical change triggers an alert
 assert.ok(run2.summary.alertText.length < 4096);
 assert.ok(!run2.summary.report.includes('500'), 'example row ignored');
 console.log('\n--- RUN 2 ---\n' + run2.summary.report);
+
+// Investigator input: evidence for the critical change only
+const gathered = run('gather_evidence.js', 'Gather evidence', outputs['Summary']);
+assert.deepStrictEqual(gathered.map(g => g.json.url), [broken], 'only the critical page is investigated');
+const caseFile = run('build_case.js', 'Build case file', [
+  http(200, page('<meta name="robots" content="noindex">' + canon(broken)), { 'x-cache': 'HIT' }),
+])[0].json.prompt;
+const brief = JSON.parse(caseFile.slice(caseFile.indexOf('{')));
+const c = brief.cases[0];
+assert.strictEqual(c.recheck.noindex_in_html, true, 're-check confirms noindex');
+assert.strictEqual(c.template.name, 'example.de/sitemap-b');
+assert.strictEqual(c.template.pages_checked_this_run, 2);
+assert.strictEqual(c.template.with_same_problem, 1, 'only this page of the template');
+assert.strictEqual(c.history[0].noindex, false, 'history shows it was indexable before');
+assert.deepStrictEqual(c.recheck.cache.x_cache, 'HIT');
+console.log('\n--- CASE FILE FOR THE INVESTIGATOR ---\n' + caseFile);
+
+// A quiet run with notifyOn 'always' sends the plain alert without investigating
+outputs['Find changes'] = run1.changes.map(json => ({ json }));
+assert.strictEqual(run('gather_evidence.js', 'Gather evidence', [{ json: {} }])[0].json.investigate, false);
 console.log('\n--- TELEGRAM ALERT ---\n' + run2.summary.alertText);
 
 // ---------- Sitemap URL in Settings skips robots.txt; hreflang check can be switched off ----------

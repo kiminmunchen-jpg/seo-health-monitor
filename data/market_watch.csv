@@ -1,0 +1,2 @@
+run_id,checked_at,domain,robots_status,robots_hash,robots_text,blocks_all,sitemap_url,sitemap_status,sitemap_entries,sitemap_is_index
+example,2026-12-06T14:00:00.000Z,www.example.com,200,1a2b3c4d,User-agent: *,false,https://www.example.com/sitemap.xml,200,12,true

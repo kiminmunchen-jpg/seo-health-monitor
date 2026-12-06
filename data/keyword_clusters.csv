@@ -1,0 +1,2 @@
+run_id,market,cluster,intent,keyword,suggested_page,match_score,content_gap
+example,Germany (German),example cluster,transactional,example keyword,https://www.example.com/,0.5,false

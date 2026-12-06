@@ -23,11 +23,13 @@ PROFILES = {
         "file": ROOT / "workflows" / "local" / "seo-health-monitor-sixt.json",
         "sitemapUrl": "",
         "robotsUrl": "https://www.sixt.de/robots.txt",
+        "useLocalConfig": True,
         "keyPages": ["https://www.sixt.de/", "https://www.sixt.co.uk/", "https://www.sixt.com/", "http://sixt.de/",
                      "https://www.sixt.de/seo-monitor-test-missing-page/"],
     },
 }
-USER_AGENT = "SEO-Health-Monitor/0.3 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)"
+LOCAL_CONFIG = ROOT / "workflows" / "local" / "config.json"  # credentials and chat id, not committed
+USER_AGENT = "SEO-Health-Monitor/0.4 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)"
 
 
 def script(name, profile):
@@ -40,6 +42,11 @@ def script(name, profile):
 
 
 def build(profile):
+    local = json.loads(LOCAL_CONFIG.read_text()) if profile.get("useLocalConfig") and LOCAL_CONFIG.exists() else {}
+    chat_id = local.get("telegramChatId", "YOUR_CHAT_ID")
+    gemini_credentials = {"googlePalmApi": local["googlePalmApi"]} if "googlePalmApi" in local else None
+    instructions = (ROOT / "src" / "agent_instructions.md").read_text(encoding="utf-8")
+
     code = lambda id_, name, file, x, y, **extra: {
         "id": id_, "name": name, "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [x, y],
         "parameters": {"jsCode": script(file, profile)}, **extra}
@@ -102,9 +109,31 @@ def build(profile):
                                     "matchingColumns": [], "schema": []}, "options": {}}},
         code("s11", "Summary", "summary.js", 4400, 100),
         if_true("i3", "Send alert?", "={{ $json.notify }}", 4620, 100),
+        code("s12", "Gather evidence", "gather_evidence.js", 4840, 20),
+        if_true("i4", "Anything critical to investigate?", "={{ $json.investigate }}", 5060, 20),
+        http("h6", "Re-check changed pages", "={{ $json.url }}", 5280, -140, follow_redirects=False),
+        code("s13", "Build case file", "build_case.js", 5500, -140),
+        {"id": "a1", "name": "Investigator", "type": "@n8n/n8n-nodes-langchain.agent", "typeVersion": 3.1,
+         "position": [5720, -140], "onError": "continueRegularOutput",
+         "parameters": {"promptType": "define", "text": "={{ $json.prompt }}",
+                        "options": {"systemMessage": instructions, "maxIterations": 5}}},
+        {"id": "a2", "name": "Google Gemini Chat Model", "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+         "typeVersion": 1.2, "position": [5640, 80], "parameters": {"options": {"temperature": 0.2}},
+         **({"credentials": gemini_credentials} if gemini_credentials else {})},
+        {"id": "a3", "name": "Fetch URL (read-only tool)", "type": "n8n-nodes-base.httpRequestTool", "typeVersion": 4.5,
+         "position": [5840, 80],
+         "parameters": {
+             "toolDescription": ("Fetch one URL with a GET request (read-only) and return the response. Use it to "
+                                 "check robots.txt, a page's current HTML, or another page of the same template."),
+             "url": "={{ $fromAI('url', 'The full URL to fetch, for example https://www.example.com/robots.txt', 'string') }}",
+             "sendHeaders": True,
+             "headerParameters": {"parameters": [{"name": "User-Agent", "value": USER_AGENT}]},
+             "options": {"timeout": 10000}}},
         {"id": "m1", "name": "Telegram alert", "type": "n8n-nodes-base.telegram", "typeVersion": 1.2,
-         "position": [4840, 20],
-         "parameters": {"chatId": "YOUR_CHAT_ID", "text": "={{ $json.alertText }}",
+         "position": [5960, 20],
+         "parameters": {"chatId": chat_id,
+                        "text": ("={{ ($('Summary').first().json.alertText + ($json.output ? "
+                                 "'\\n\\n🧠 Investigation (AI – check before acting)\\n' + $json.output : '')).slice(0, 4000) }}"),
                         "additionalFields": {"appendAttribution": False}}},
         {"id": "n1", "name": "About", "type": "n8n-nodes-base.stickyNote", "typeVersion": 1,
          "position": [200, -420],
@@ -115,9 +144,10 @@ def build(profile):
              "evenly spaced sample every run) → **Fetch page** (redirects not followed, errors kept, 1 request/s) → "
              "**Check page** (status, redirect, noindex in HTML + header, canonical, title, H1, hreflang codes) → "
              "**hreflang return tags** for key pages → **Find changes** vs the last run → **Save results** → "
-             "**Summary** → **Telegram alert** when something critical changes.\n\n"
+             "**Summary** → on a critical change: **Gather evidence** (re-check, same-template scope, history) → "
+             "**Investigator** (AI agent, Gemini, read-only fetch tool, max 5 steps) → **Telegram alert** with the diagnosis.\n\n"
              "**After import:** choose the data table **seo_checks** in *Load history* and *Save results*; "
-             "in *Telegram alert* choose your Telegram credential and replace YOUR_CHAT_ID.\n\n"
+             "in *Telegram alert* choose your Telegram credential and set your chat ID; in *Google Gemini Chat Model* choose your Gemini credential.\n\n"
              "Source, tests and docs: github.com/kiminmunchen-jpg/seo-health-monitor")}},
     ]
 
@@ -133,16 +163,24 @@ def build(profile):
         ("Any alternates to check?", 0, "Fetch hreflang alternates"), ("Any alternates to check?", 1, "Find changes"),
         ("Fetch hreflang alternates", 0, "Check hreflang"), ("Check hreflang", 0, "Find changes"),
         ("Find changes", 0, "Prepare rows"), ("Prepare rows", 0, "Save results"),
-        ("Save results", 0, "Summary"), ("Summary", 0, "Send alert?"), ("Send alert?", 0, "Telegram alert"),
+        ("Save results", 0, "Summary"), ("Summary", 0, "Send alert?"), ("Send alert?", 0, "Gather evidence"),
+        ("Gather evidence", 0, "Anything critical to investigate?"),
+        ("Anything critical to investigate?", 0, "Re-check changed pages"),
+        ("Anything critical to investigate?", 1, "Telegram alert"),
+        ("Re-check changed pages", 0, "Build case file"), ("Build case file", 0, "Investigator"),
+        ("Investigator", 0, "Telegram alert"),
+        ("Google Gemini Chat Model", 0, "Investigator", "ai_languageModel"),
+        ("Fetch URL (read-only tool)", 0, "Investigator", "ai_tool"),
     ]
     names = {n["name"] for n in nodes}
     connections = {}
-    for source, out, target in edges:
+    for source, out, target, *kind in edges:
+        kind = kind[0] if kind else "main"
         assert source in names and target in names, (source, target)
-        outs = connections.setdefault(source, {"main": []})["main"]
+        outs = connections.setdefault(source, {}).setdefault(kind, [])
         while len(outs) <= out:
             outs.append([])
-        outs[out].append({"node": target, "type": "main", "index": 0})
+        outs[out].append({"node": target, "type": kind, "index": 0})
 
     return {"name": "SEO Health Monitor", "nodes": nodes, "connections": connections,
             "settings": {"executionOrder": "v1"}, "pinData": {}}

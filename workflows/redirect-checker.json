@@ -1,0 +1,242 @@
+{
+  "name": "SEO – Redirect checker",
+  "nodes": [
+    {
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## Redirect and migration checker\nPaste old URL → expected new URL pairs into the form (or run the example). Every hop is followed by hand, one request at a time, so chains, temporary redirects and loops show up. Each redirect gets PASS, WARN or FAIL with the reason.\n\n**Form address:** open *Redirect form* → *Test URL*.",
+        "width": 1000,
+        "height": 220,
+        "color": 7
+      },
+      "id": "n1",
+      "position": [
+        0,
+        -320
+      ]
+    },
+    {
+      "name": "Redirect form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.7,
+      "parameters": {
+        "formTitle": "Redirect check",
+        "formDescription": "One redirect per line: the old URL, then the URL it should end at (comma, tab or arrow between them).",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Redirect map",
+              "fieldType": "textarea",
+              "requiredField": true,
+              "placeholder": "https://old.example.com/a, https://www.example.com/a"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n2",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Run with example",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "id": "n3",
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "name": "Example redirects",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Example input for a manual run. In daily use, paste your own list into the form instead.\n// Format: old URL, expected final URL (one redirect per line).\nconst map = `old_url, expected_url\nhttp://sixt.de/, https://www.sixt.de/\nhttp://www.sixt.co.uk/, https://www.sixt.co.uk/\nhttps://www.sixt.bg/, https://www.sixt.bg/\nhttps://www.sixt.de/seo-monitor-test-missing-page/, https://www.sixt.de/`;\n\nreturn [{ json: { map } }];\n"
+      },
+      "id": "n4",
+      "position": [
+        220,
+        200
+      ]
+    },
+    {
+      "name": "Read redirect map",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Read redirect map — one line per redirect: old URL, then the URL it should end up at.\n// Accepts commas, tabs, semicolons, spaces or arrows between the two, and skips headers,\n// empty lines and lines starting with #.\nconst MAX_ROWS = 300;\nconst input = $input.first().json;\nconst text = String(input['Redirect map'] ?? input.map ?? '');\n\nconst rows = [];\nconst problems = [];\nconst seen = new Set();\n\ntext.split(/\\r?\\n/).forEach((raw, index) => {\n  const line = raw.trim();\n  if (!line || line.startsWith('#')) return;\n  const urls = line.match(/https?:\\/\\/[^\\s,;\"'<>]+/gi) || [];\n  if (urls.length === 0 && /old|from|source/i.test(line)) return; // header row\n  if (urls.length < 2) {\n    problems.push(`Line ${index + 1}: needs two URLs (old and expected), found ${urls.length}`);\n    return;\n  }\n  const [oldUrl, expected] = urls;\n  if (seen.has(oldUrl)) {\n    problems.push(`Line ${index + 1}: ${oldUrl} is listed twice; the first one is used`);\n    return;\n  }\n  seen.add(oldUrl);\n  rows.push({ line: index + 1, old: oldUrl, expected });\n});\n\nif (rows.length > MAX_ROWS) {\n  problems.push(`${rows.length} redirects given; only the first ${MAX_ROWS} are checked`);\n  rows.length = MAX_ROWS;\n}\nif (rows.length === 0) throw new Error('No redirects to check. ' + (problems.join(' ') || 'Paste lines like: https://old.example/a, https://new.example/a'));\n\nreturn [{ json: { rows, inputProblems: problems } }];\n"
+      },
+      "id": "n5",
+      "position": [
+        440,
+        100
+      ]
+    },
+    {
+      "name": "Follow redirects",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Follow redirects — walks every redirect hop by hand (one request per hop, never auto-following),\n// so chains, temporary redirects and loops are visible. Politely: one request at a time.\n// ---- Shared helpers (copied into each Code node at build time; n8n Code nodes can't import files) ----\n// The n8n Code sandbox has no URL class, so URLs are handled with small string helpers.\n\nconst USER_AGENT = 'SEO-Health-Monitor/0.5 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)';\n\n// origin(\"https://www.sixt.de/a/b?x=1\") -> \"https://www.sixt.de\"\nfunction origin(url) {\n  const match = String(url).match(/^(https?:\\/\\/[^\\/?#]+)/i);\n  return match ? match[1].toLowerCase() : '';\n}\n\n// Turn a link (absolute, //host, /path or relative) into a full URL\nfunction resolve(href, base) {\n  href = String(href).trim().split('#')[0];\n  if (/^https?:\\/\\//i.test(href)) return href;\n  if (href.startsWith('//')) return base.split(':')[0] + ':' + href;\n  if (href.startsWith('/')) return origin(base) + href;\n  return base.split('#')[0].split('?')[0].replace(/[^\\/]*$/, '') + href;\n}\n\n// Comparable form: lowercase scheme and host, no #fragment, no trailing slash difference\nfunction normalise(url) {\n  const full = String(url).trim().split('#')[0];\n  const host = origin(full);\n  return (host + (host ? full.slice(host.length) : full)).replace(/\\/$/, '');\n}\n\n// All attributes of one HTML tag, e.g. <meta name=\"robots\" content=\"noindex\">\nfunction attributes(tag) {\n  const attrs = {};\n  const pattern = /([a-zA-Z:-]+)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|([^\\s>]+))/g;\n  let match;\n  while ((match = pattern.exec(tag)) !== null) attrs[match[1].toLowerCase()] = (match[3] ?? match[4] ?? match[5] ?? '').trim();\n  return attrs;\n}\nconst tags = (html, name) => (String(html).match(new RegExp(`<${name}\\\\b[^>]*>`, 'gi')) || []).map(attributes);\n\n// Lowercase header names, values as text\nconst lowerHeaders = headers => Object.fromEntries(Object.entries(headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));\n\n// Pause between requests (skipped if the sandbox has no timer)\nconst sleep = ms => (typeof setTimeout === 'function' ? new Promise(done => setTimeout(done, ms)) : Promise.resolve());\n\n// Short fingerprint of a text (FNV-1a), to notice when a file changed\nfunction fingerprint(text) {\n  let hash = 0x811c9dc5;\n  for (let i = 0; i < text.length; i++) {\n    hash ^= text.charCodeAt(i);\n    hash = Math.imul(hash, 0x01000193) >>> 0;\n  }\n  return hash.toString(16).padStart(8, '0');\n}\n\n// One GET request through n8n's own HTTP helper. Never throws: errors come back as { error }.\n// followRedirects false = report a 301 as a 301 instead of silently following it.\nasync function fetchUrl(helpers, url, { followRedirects = true, timeout = 15000 } = {}) {\n  try {\n    const res = await helpers.httpRequest({\n      method: 'GET',\n      url,\n      headers: { 'User-Agent': USER_AGENT },\n      returnFullResponse: true,\n      ignoreHttpStatusErrors: true,\n      disableFollowRedirect: !followRedirects,\n      timeout,\n      json: false,\n    });\n    const body = typeof res.body === 'string' ? res.body : (res.body == null ? '' : String(res.body));\n    return { status: Number(res.statusCode), headers: lowerHeaders(res.headers), body };\n  } catch (e) {\n    return { status: null, headers: {}, body: '', error: e.message || String(e) };\n  }\n}\n// ---- end of shared helpers ----\n\nconst MAX_HOPS = 10;\nconst PAUSE_MS = 300; // pause between requests, to be polite\nconst { rows, inputProblems } = $input.first().json;\n\nconst results = [];\nfor (const row of rows) {\n  const hops = [];\n  let url = row.old;\n  let loop = false;\n  let finalPage = null;\n\n  for (let i = 0; i <= MAX_HOPS; i++) {\n    const res = await fetchUrl(this.helpers, url, { followRedirects: false });\n    await sleep(PAUSE_MS);\n    hops.push({ url, status: res.status, error: res.error || null });\n\n    const isRedirect = res.status >= 300 && res.status < 400 && res.headers.location;\n    if (!isRedirect) {\n      // Final stop: keep only what the checks need, not the whole page\n      const robotsMeta = tags(res.body, 'meta')\n        .filter(m => ['robots', 'googlebot'].includes((m.name || '').toLowerCase()))\n        .map(m => (m.content || '').toLowerCase()).join(',');\n      const canonicalTag = tags(res.body, 'link').find(l => (l.rel || '').toLowerCase() === 'canonical' && l.href);\n      finalPage = {\n        url,\n        status: res.status,\n        error: res.error || null,\n        noindex: robotsMeta.includes('noindex') || (res.headers['x-robots-tag'] || '').toLowerCase().includes('noindex'),\n        canonical: canonicalTag ? resolve(canonicalTag.href, url) : null,\n      };\n      break;\n    }\n    const next = resolve(res.headers.location, url);\n    if (hops.some(h => normalise(h.url) === normalise(next))) {\n      hops.push({ url: next, status: 'loop' });\n      loop = true;\n      break;\n    }\n    url = next;\n  }\n\n  results.push({ ...row, hops, loop, finalPage, tooManyHops: !loop && !finalPage });\n}\n\nreturn [{ json: { results, inputProblems } }];\n"
+      },
+      "id": "n6",
+      "position": [
+        660,
+        100
+      ]
+    },
+    {
+      "name": "Judge redirects",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Judge redirects — PASS, WARN or FAIL per row, with the reasons, and a readable report.\n// ---- Shared helpers (copied into each Code node at build time; n8n Code nodes can't import files) ----\n// The n8n Code sandbox has no URL class, so URLs are handled with small string helpers.\n\nconst USER_AGENT = 'SEO-Health-Monitor/0.5 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)';\n\n// origin(\"https://www.sixt.de/a/b?x=1\") -> \"https://www.sixt.de\"\nfunction origin(url) {\n  const match = String(url).match(/^(https?:\\/\\/[^\\/?#]+)/i);\n  return match ? match[1].toLowerCase() : '';\n}\n\n// Turn a link (absolute, //host, /path or relative) into a full URL\nfunction resolve(href, base) {\n  href = String(href).trim().split('#')[0];\n  if (/^https?:\\/\\//i.test(href)) return href;\n  if (href.startsWith('//')) return base.split(':')[0] + ':' + href;\n  if (href.startsWith('/')) return origin(base) + href;\n  return base.split('#')[0].split('?')[0].replace(/[^\\/]*$/, '') + href;\n}\n\n// Comparable form: lowercase scheme and host, no #fragment, no trailing slash difference\nfunction normalise(url) {\n  const full = String(url).trim().split('#')[0];\n  const host = origin(full);\n  return (host + (host ? full.slice(host.length) : full)).replace(/\\/$/, '');\n}\n\n// All attributes of one HTML tag, e.g. <meta name=\"robots\" content=\"noindex\">\nfunction attributes(tag) {\n  const attrs = {};\n  const pattern = /([a-zA-Z:-]+)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|([^\\s>]+))/g;\n  let match;\n  while ((match = pattern.exec(tag)) !== null) attrs[match[1].toLowerCase()] = (match[3] ?? match[4] ?? match[5] ?? '').trim();\n  return attrs;\n}\nconst tags = (html, name) => (String(html).match(new RegExp(`<${name}\\\\b[^>]*>`, 'gi')) || []).map(attributes);\n\n// Lowercase header names, values as text\nconst lowerHeaders = headers => Object.fromEntries(Object.entries(headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));\n\n// Pause between requests (skipped if the sandbox has no timer)\nconst sleep = ms => (typeof setTimeout === 'function' ? new Promise(done => setTimeout(done, ms)) : Promise.resolve());\n\n// Short fingerprint of a text (FNV-1a), to notice when a file changed\nfunction fingerprint(text) {\n  let hash = 0x811c9dc5;\n  for (let i = 0; i < text.length; i++) {\n    hash ^= text.charCodeAt(i);\n    hash = Math.imul(hash, 0x01000193) >>> 0;\n  }\n  return hash.toString(16).padStart(8, '0');\n}\n\n// One GET request through n8n's own HTTP helper. Never throws: errors come back as { error }.\n// followRedirects false = report a 301 as a 301 instead of silently following it.\nasync function fetchUrl(helpers, url, { followRedirects = true, timeout = 15000 } = {}) {\n  try {\n    const res = await helpers.httpRequest({\n      method: 'GET',\n      url,\n      headers: { 'User-Agent': USER_AGENT },\n      returnFullResponse: true,\n      ignoreHttpStatusErrors: true,\n      disableFollowRedirect: !followRedirects,\n      timeout,\n      json: false,\n    });\n    const body = typeof res.body === 'string' ? res.body : (res.body == null ? '' : String(res.body));\n    return { status: Number(res.statusCode), headers: lowerHeaders(res.headers), body };\n  } catch (e) {\n    return { status: null, headers: {}, body: '', error: e.message || String(e) };\n  }\n}\n// ---- end of shared helpers ----\n\nconst { results, inputProblems } = $input.first().json;\n\nconst judged = results.map(r => {\n  const fail = [];\n  const warn = [];\n  const redirects = r.hops.filter(h => typeof h.status === 'number' && h.status >= 300 && h.status < 400);\n  const first = r.hops[0];\n  const final = r.finalPage;\n\n  if (r.loop) fail.push('Redirect loop');\n  else if (r.tooManyHops) fail.push(`More than ${r.hops.length - 1} redirects without reaching a page`);\n  else if (first.status === null) fail.push(`Old URL could not be fetched (${first.error})`);\n  else if (redirects.length === 0 && normalise(r.old) !== normalise(r.expected)) {\n    fail.push(`Old URL doesn't redirect: it returns ${first.status}`);\n  }\n\n  // When the old URL itself fails or doesn't redirect, that is the whole story: skip the follow-up checks\n  const rootCauseFound = fail.length > 0;\n  if (final && !rootCauseFound) {\n    if (normalise(final.url) !== normalise(r.expected)) fail.push(`Ends at ${final.url}, expected ${r.expected}`);\n    if (final.status === null) fail.push(`Final URL could not be fetched (${final.error})`);\n    else if (final.status !== 200) fail.push(`Final page returns ${final.status}`);\n    if (final.noindex) fail.push('Final page is noindex');\n    if (final.canonical && normalise(final.canonical) !== normalise(final.url)) {\n      warn.push(`Final page's canonical points to ${final.canonical}`);\n    }\n  }\n  if (redirects.length > 1 && !r.loop) warn.push(`Redirect chain with ${redirects.length} hops (best is one)`);\n  const temporary = [...new Set(redirects.map(h => h.status).filter(s => s === 302 || s === 303 || s === 307))];\n  if (temporary.length) warn.push(`Temporary redirect (${temporary.join(', ')}); a permanent move should use 301 or 308`);\n\n  const result = fail.length ? 'FAIL' : warn.length ? 'WARN' : 'PASS';\n  return {\n    line: r.line,\n    old: r.old,\n    expected: r.expected,\n    final: final ? final.url : null,\n    result,\n    path: r.hops.map(h => h.status ?? 'error').join(' → '),\n    hops: redirects.length,\n    problems: [...fail, ...warn],\n  };\n});\n\nconst count = s => judged.filter(j => j.result === s).length;\nconst order = { FAIL: 0, WARN: 1, PASS: 2 };\nconst lines = [...judged].sort((a, b) => order[a.result] - order[b.result] || a.line - b.line).map(j =>\n  `${j.result}  line ${j.line}: ${j.old}\\n      path ${j.path}${j.problems.length ? '\\n      - ' + j.problems.join('\\n      - ') : ''}`);\n\nconst report = [\n  `Redirect check: ${judged.length} redirects, ${count('PASS')} pass, ${count('WARN')} warn, ${count('FAIL')} fail`,\n  ...(inputProblems.length ? ['', 'Input notes:', ...inputProblems.map(p => `- ${p}`)] : []),\n  '',\n  ...lines,\n].join('\\n');\n\nreturn [{ json: { checked: judged.length, pass: count('PASS'), warn: count('WARN'), fail: count('FAIL'), report, rows: judged } }];\n"
+      },
+      "id": "n7",
+      "position": [
+        880,
+        100
+      ]
+    },
+    {
+      "name": "Started from the form?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c7",
+              "leftValue": "={{ $('Redirect form').isExecuted }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "n8",
+      "position": [
+        1100,
+        100
+      ]
+    },
+    {
+      "name": "Show result",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Redirect check finished",
+        "completionMessage": "={{ $('Judge redirects').first().json.report }}",
+        "options": {}
+      },
+      "id": "n9",
+      "position": [
+        1320,
+        20
+      ]
+    }
+  ],
+  "connections": {
+    "Redirect form": {
+      "main": [
+        [
+          {
+            "node": "Read redirect map",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run with example": {
+      "main": [
+        [
+          {
+            "node": "Example redirects",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Example redirects": {
+      "main": [
+        [
+          {
+            "node": "Read redirect map",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read redirect map": {
+      "main": [
+        [
+          {
+            "node": "Follow redirects",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Follow redirects": {
+      "main": [
+        [
+          {
+            "node": "Judge redirects",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Judge redirects": {
+      "main": [
+        [
+          {
+            "node": "Started from the form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Started from the form?": {
+      "main": [
+        [
+          {
+            "node": "Show result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

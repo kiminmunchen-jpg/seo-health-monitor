@@ -43,7 +43,9 @@ targets.forEach((target, i) => {
     }
     const status = Number(res.statusCode);
     if (status !== 200) {
-      add(source, 'error', `${label} returns ${status}; hreflang must point to a page that returns 200`);
+      const headers = Object.fromEntries(Object.entries(res.headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
+      const redirectInfo = status >= 300 && status < 400 && headers['location'] ? ` → ${resolve(headers['location'], target.url)}` : '';
+      add(source, 'error', `${label} returns ${status}${redirectInfo}; hreflang must point to the final page, which should return 200`);
       continue;
     }
     const html = typeof res.body === 'string' ? res.body : (typeof res.data === 'string' ? res.data : '');

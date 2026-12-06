@@ -1,0 +1,495 @@
+{
+  "name": "SEO – Competitor ad monitor",
+  "nodes": [
+    {
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "parameters": {
+        "content": "## Competitor ad monitor (Google Ads Transparency, BigQuery)\nWeekly: active and new Google ads per brand, country and format from Google's public Ads Transparency dataset (EEA and Turkey). Fixed thresholds decide what counts as a notable change; Gemini only writes the summary. No keywords, spend or rankings: this data doesn't have them.\n\n**After import:** choose *competitor_ads* in *Load history* and *Save results*, your service-account credential in *BigQuery*, and set your project ID in *Settings*.",
+        "width": 1200,
+        "height": 260,
+        "color": 7
+      },
+      "id": "n1",
+      "position": [
+        0,
+        -360
+      ]
+    },
+    {
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "id": "n2",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Every Monday at 07:10",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 7,
+              "triggerAtMinute": 10
+            }
+          ]
+        }
+      },
+      "id": "n3",
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "name": "Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Settings — which brands and countries to watch. Brands are found by advertiser name with a regular\n// expression on the lowercase name; \\\\b means a word boundary, so 'sixt' doesn't match 'sixty'. The data covers ads shown in the European Economic Area and Turkey.\nconst settings = {\n  projectId: \"YOUR_PROJECT_ID\",\n  brands: [\n    { brand: 'SIXT', pattern: '\\\\bsixt\\\\b' },\n    { brand: 'Europcar', pattern: '^europcar' },\n    { brand: 'Hertz', pattern: '\\\\bhertz\\\\b' },\n    { brand: 'Avis Budget', pattern: '\\\\bavis\\\\b|budget rent' },\n    { brand: 'Enterprise', pattern: 'enterprise (rent|holdings|mobility)|enterprise-rent' },\n  ],\n  countries: ['DE', 'FR', 'IT', 'ES', 'NL', 'AT'],\n  lookbackDays: 7,\n  // A weekly digest, so by default every run sends a message: 'always', 'changes' or 'never'\n  notifyOn: 'always',\n};\nreturn [{ json: { ...settings, runId: new Date().toISOString() } }];\n"
+      },
+      "id": "n4",
+      "position": [
+        220,
+        100
+      ]
+    },
+    {
+      "name": "Load history",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "returnAll": true
+      },
+      "alwaysOutputData": true,
+      "id": "n5",
+      "position": [
+        440,
+        100
+      ]
+    },
+    {
+      "name": "Build query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Build query — the SQL for Google's public Ads Transparency dataset in BigQuery.\n// Per advertiser, country and ad format: ads shown in the last N days, how many are new, and how often\n// they were shown (a range). Extra rows break the same numbers down by surface (Search, YouTube, ...).\nconst settings = $('Settings').first().json;\n\n// Column names in bigquery-public-data.google_ads_transparency_center.creative_stats\n// (checked against its INFORMATION_SCHEMA; dates are stored as text, e.g. \"2026-11-30\")\nconst COL = {\n  advertiser: 'advertiser_disclosed_name',\n  creative: 'creative_id',\n  format: 'ad_format_type',\n  regions: 'region_stats',                       // one entry per country the ad ran in\n  region: 'region_code',\n  firstShown: 'first_shown',\n  lastShown: 'last_shown',\n  shownMin: 'times_shown_lower_bound',           // how often the ad was shown in that country: a range\n  shownMax: 'times_shown_upper_bound',\n  surfaces: 'surface_serving_stats.surface_serving_stats', // per surface: Search, YouTube, ...\n  surface: 'surface',\n};\n// Text → date, safely: takes the first 10 characters (YYYY-MM-DD); unreadable values become NULL instead of failing\nconst asDate = expr => `SAFE_CAST(SUBSTR(CAST(${expr} AS STRING), 1, 10) AS DATE)`;\n\nconst pattern = settings.brands.map(b => `(${b.pattern})`).join('|');\nif (!/^[a-z0-9 ()|\\-.\\\\^$]+$/i.test(pattern) || pattern.includes(\"'\")) throw new Error('Brand patterns may only use letters, digits, spaces and ( ) | - . \\\\ ^ $');\nconst countries = settings.countries.filter(c => /^[A-Z]{2}$/.test(c)).map(c => `'${c}'`).join(', ');\nconst days = Math.max(1, Math.min(90, Number(settings.lookbackDays) || 7));\nconst since = `DATE_SUB(CURRENT_DATE(), INTERVAL ${days} DAY)`;\n// The most-shown ads have an open-ended range: their upper bound is a huge placeholder number, and adding those up\n// overflows. They are counted separately (open_ended) and left out of shown_max; sums use FLOAT64 so they can't overflow.\nconst OPEN = '1e12';\nconst lower = expr => `SUM(CAST(${expr} AS FLOAT64))`;\nconst upper = expr => `SUM(IF(CAST(${expr} AS FLOAT64) >= ${OPEN}, 0, CAST(${expr} AS FLOAT64)))`;\nconst open = expr => `COUNTIF(CAST(${expr} AS FLOAT64) >= ${OPEN})`;\n\nconst sql = `\nWITH active AS (\n  SELECT\n    ${COL.advertiser} AS advertiser,\n    r.${COL.region} AS country,\n    ${COL.format} AS format,\n    ${COL.creative} AS creative,\n    ${asDate(`r.${COL.firstShown}`)} >= ${since} AS is_new,\n    r.${COL.shownMin} AS shown_min,\n    r.${COL.shownMax} AS shown_max,\n    r.${COL.surfaces} AS surfaces\n  FROM \\`bigquery-public-data.google_ads_transparency_center.creative_stats\\`,\n    UNNEST(${COL.regions}) AS r\n  WHERE REGEXP_CONTAINS(LOWER(${COL.advertiser}), r'${pattern}')\n    AND r.${COL.region} IN (${countries})\n    AND ${asDate(`r.${COL.lastShown}`)} >= ${since}\n)\nSELECT advertiser, country, format, 'ALL' AS surface,\n  COUNT(DISTINCT creative) AS active_ads,\n  COUNT(DISTINCT IF(is_new, creative, NULL)) AS new_ads,\n  ${lower('shown_min')} AS shown_min,\n  ${upper('shown_max')} AS shown_max,\n  ${open('shown_max')} AS open_ended\nFROM active\nGROUP BY 1, 2, 3\nUNION ALL\nSELECT advertiser, country, format, s.${COL.surface} AS surface,\n  COUNT(DISTINCT creative) AS active_ads,\n  COUNT(DISTINCT IF(is_new, creative, NULL)) AS new_ads,\n  ${lower(`s.${COL.shownMin}`)} AS shown_min,\n  ${upper(`s.${COL.shownMax}`)} AS shown_max,\n  ${open(`s.${COL.shownMax}`)} AS open_ended\nFROM active, UNNEST(surfaces) AS s\nGROUP BY 1, 2, 3, 4\n`.trim();\n\nreturn [{ json: { sql, projectId: settings.projectId } }];\n"
+      },
+      "id": "n6",
+      "position": [
+        660,
+        100
+      ]
+    },
+    {
+      "name": "BigQuery",
+      "type": "n8n-nodes-base.googleBigQuery",
+      "typeVersion": 2.2,
+      "alwaysOutputData": true,
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "executeQuery",
+        "projectId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_PROJECT_ID"
+        },
+        "sqlQuery": "={{ $json.sql }}",
+        "options": {}
+      },
+      "id": "n7",
+      "position": [
+        880,
+        100
+      ]
+    },
+    {
+      "name": "Group by brand",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Group by brand — one advertiser can appear under several legal names (e.g. \"Sixt GmbH\" and \"Sixt SE\"),\n// so advertiser names are mapped to brands and added up per brand and country.\n// Rows with surface 'ALL' are the totals; the other rows split the same ads by surface (Search, YouTube, ...).\nconst settings = $('Settings').first().json;\nconst rows = $input.all().map(item => item.json).filter(r => r.advertiser && r.country);\n\nconst brandOf = name => {\n  const lower = String(name).toLowerCase();\n  const hit = settings.brands.find(b => new RegExp(b.pattern, 'i').test(lower));\n  return hit ? hit.brand : null;\n};\nconst num = v => Number(v) || 0;\nconst NAMES = { SEARCH: 'Search', YOUTUBE: 'YouTube', SHOPPING: 'Shopping', MAPS: 'Maps', PLAY: 'Google Play', GMAIL: 'Gmail', DISPLAY: 'Display' };\nconst nice = s => NAMES[String(s).toUpperCase()] || String(s || 'other').toLowerCase().replace(/_/g, ' ').replace(/^\\w/, c => c.toUpperCase());\n\nconst groups = {};\nconst unmatched = new Set();\nfor (const r of rows) {\n  const brand = brandOf(r.advertiser);\n  if (!brand) { unmatched.add(r.advertiser); continue; }\n  const key = `${brand}|${r.country}`;\n  const g = groups[key] = groups[key] || { brand, country: r.country, active: 0, fresh: 0, shownMin: 0, shownMax: 0, openEnded: 0,\n    formats: {}, surfaces: {}, advertisers: new Set() };\n  g.advertisers.add(r.advertiser);\n  if (String(r.surface).toUpperCase() === 'ALL') {\n    g.active += num(r.active_ads);\n    g.fresh += num(r.new_ads);\n    g.shownMin += num(r.shown_min);\n    g.shownMax += num(r.shown_max);\n    g.openEnded += num(r.open_ended); // ads shown so often that Google gives no upper bound\n    const format = String(r.format || 'OTHER').toUpperCase();\n    g.formats[format] = (g.formats[format] || 0) + num(r.active_ads);\n  } else {\n    const s = g.surfaces[nice(r.surface)] = g.surfaces[nice(r.surface)] || { ads: 0, shownMin: 0, shownMax: 0 };\n    s.ads += num(r.active_ads);\n    s.shownMin += num(r.shown_min);\n    s.shownMax += num(r.shown_max);\n  }\n}\n\nconst brands = Object.values(groups).map(g => ({\n  brand: g.brand,\n  country: g.country,\n  activeAds: g.active,\n  newAds: g.fresh,\n  shownMin: g.shownMin,\n  shownMax: g.shownMax,\n  openEnded: g.openEnded,\n  textAds: g.formats.TEXT || 0,\n  imageAds: g.formats.IMAGE || 0,\n  videoAds: g.formats.VIDEO || 0,\n  // Surfaces by number of ads, biggest first. An ad can run on several surfaces, so these can add up to more than activeAds.\n  surfaces: Object.entries(g.surfaces).sort((a, b) => b[1].ads - a[1].ads).map(([name, s]) => ({ name, ...s })),\n  advertisers: [...g.advertisers],\n}));\n\nreturn [{ json: { brands, rowsFromBigQuery: rows.length, unmatchedAdvertisers: [...unmatched] } }];\n"
+      },
+      "id": "n8",
+      "position": [
+        1100,
+        100
+      ]
+    },
+    {
+      "name": "Compare with last week",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Compare with last week — notable moves per brand and country, decided by fixed thresholds\n// (so the AI summary only explains changes; it doesn't decide what counts as one).\nconst SPIKE_MIN_NEW = 10;   // at least this many new ads ...\nconst SPIKE_FACTOR = 2;     // ... and twice as many as last week\nconst SHIFT_MIN_ADS = 10;   // active ads changed by at least this many ...\nconst SHIFT_SHARE = 0.3;    // ... and by at least 30%\nconst REACH_MIN = 100000;   // times shown (lower bound) changed by at least this many ...\nconst REACH_FACTOR = 2;     // ... and doubled or halved\nconst SURFACE_MIN_ADS = 5;  // a surface counts as \"used\" from this many ads\nconst settings = $('Settings').first().json;\nconst { brands, rowsFromBigQuery, unmatchedAdvertisers } = $input.first().json;\nconst history = $('Load history').all().map(item => item.json)\n  .filter(r => r.brand && r.run_id && r.run_id !== 'example' && r.run_id !== settings.runId);\n\nconst lastRun = history.reduce((max, r) => (r.run_id > max ? r.run_id : max), '');\nconst previous = {};\nfor (const r of history.filter(r => r.run_id === lastRun)) previous[`${r.brand}|${r.country}`] = r;\n\nconst now = {};\nfor (const b of brands) now[`${b.brand}|${b.country}`] = b;\n\n// Surfaces are saved as text: \"Search:120|YouTube:30\"\nconst surfaceMap = list => Object.fromEntries((list || []).map(x => [x.name, x.ads]));\nconst parseSurfaces = text => Object.fromEntries(String(text || '').split('|').filter(Boolean)\n  .map(part => { const [name, ads] = part.split(':'); return [name, Number(ads) || 0]; }));\n\nconst changes = [];\nfor (const key of new Set([...Object.keys(now), ...Object.keys(previous)])) {\n  const [brand, country] = key.split('|');\n  const cur = now[key];\n  const prev = previous[key];\n  const curActive = cur ? cur.activeAds : 0;\n  const prevActive = prev ? Number(prev.active_ads) : 0;\n  if (!lastRun) continue;\n  if (!prev && curActive > 0) changes.push({ brand, country, kind: 'started', message: `${brand} started advertising in ${country} (${curActive} active ads)` });\n  else if (prev && prevActive > 0 && curActive === 0) changes.push({ brand, country, kind: 'stopped', message: `${brand} stopped advertising in ${country} (had ${prevActive} active ads)` });\n  else if (prev) {\n    const diff = curActive - prevActive;\n    if (Math.abs(diff) >= SHIFT_MIN_ADS && Math.abs(diff) / Math.max(1, prevActive) >= SHIFT_SHARE) {\n      changes.push({ brand, country, kind: diff > 0 ? 'up' : 'down',\n        message: `${brand} in ${country}: active ads ${diff > 0 ? 'up' : 'down'} from ${prevActive} to ${curActive}` });\n    }\n    // Reach: how often the active ads were shown (lower bound of Google's range)\n    const prevShown = Number(prev.shown_min) || 0;\n    const curShown = cur ? cur.shownMin : 0;\n    if (Math.abs(curShown - prevShown) >= REACH_MIN && (curShown >= REACH_FACTOR * prevShown || curShown * REACH_FACTOR <= prevShown)) {\n      changes.push({ brand, country, kind: curShown > prevShown ? 'reach up' : 'reach down',\n        message: `${brand} in ${country}: ads shown at least ${curShown.toLocaleString('en')} times (was ${prevShown.toLocaleString('en')})` });\n    }\n    // Surfaces: started or stopped using Search, YouTube, Shopping, ...\n    const before = parseSurfaces(prev.surfaces);\n    const after = surfaceMap(cur && cur.surfaces);\n    for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) {\n      const a = before[name] || 0;\n      const b = after[name] || 0;\n      if (a < SURFACE_MIN_ADS && b >= SURFACE_MIN_ADS) changes.push({ brand, country, kind: 'new surface', message: `${brand} in ${country}: started on ${name} (${b} ads)` });\n      if (a >= SURFACE_MIN_ADS && b === 0) changes.push({ brand, country, kind: 'surface stopped', message: `${brand} in ${country}: no longer on ${name} (had ${a} ads)` });\n    }\n    const prevNew = Number(prev.new_ads) || 0;\n    if (cur && cur.newAds >= SPIKE_MIN_NEW && cur.newAds >= SPIKE_FACTOR * Math.max(1, prevNew)) {\n      changes.push({ brand, country, kind: 'new-ads spike', message: `${brand} in ${country}: ${cur.newAds} new ads this period (last period ${prevNew})` });\n    }\n  }\n}\n\nreturn [{ json: { brands, changes, previousRun: lastRun || null, rowsFromBigQuery, unmatchedAdvertisers } }];\n"
+      },
+      "id": "n9",
+      "position": [
+        1320,
+        100
+      ]
+    },
+    {
+      "name": "Prepare rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Prepare rows — exactly the columns of the competitor_ads data table, one row per brand and country.\nconst settings = $('Settings').first().json;\nconst { brands } = $input.first().json;\nreturn brands.map(b => ({\n  json: {\n    run_id: settings.runId,\n    period_days: settings.lookbackDays,\n    brand: b.brand,\n    country: b.country,\n    active_ads: b.activeAds,\n    new_ads: b.newAds,\n    text_ads: b.textAds,\n    image_ads: b.imageAds,\n    video_ads: b.videoAds,\n    shown_min: b.shownMin,\n    // 0 = no upper bound: some of the brand's ads were shown so often that Google gives only a lower bound\n    shown_max: b.openEnded ? 0 : b.shownMax,\n    surfaces: b.surfaces.map(x => `${x.name}:${x.ads}`).join('|'),\n  },\n}));\n"
+      },
+      "id": "n10",
+      "position": [
+        1540,
+        100
+      ]
+    },
+    {
+      "name": "Save results",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "parameters": {
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "n11",
+      "position": [
+        1760,
+        100
+      ]
+    },
+    {
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Summary — a table per country, the notable changes, and the facts for the AI analyst.\nconst settings = $('Settings').first().json;\nconst { brands, changes, previousRun, rowsFromBigQuery, unmatchedAdvertisers } = $('Compare with last week').first().json;\n\nconst countries = [...new Set(brands.map(b => b.country))].sort();\n// 1234567 -> \"1.2M\"\nconst short = n => n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(0) + 'k' : String(n);\n// With open-ended ads there is no upper bound: \"shown 1.2M+\"\nconst shown = b => b.openEnded ? `shown ${short(b.shownMin)}+ (${b.openEnded} ${b.openEnded === 1 ? 'ad has' : 'ads have'} no upper bound)`\n  : b.shownMax ? `shown ${short(b.shownMin)}–${short(b.shownMax)}` : 'shown: no data';\nconst where = b => b.surfaces.slice(0, 3).map(x => `${x.name} ${x.ads}`).join(', ') || 'surface: no data';\nconst tables = countries.map(country => {\n  const rows = brands.filter(b => b.country === country).sort((a, b) => b.activeAds - a.activeAds);\n  return [`${country}:`, ...rows.map(b => `  ${b.brand.padEnd(12)} ${String(b.activeAds).padStart(5)} active, ${String(b.newAds).padStart(4)} new, ${shown(b)}` +\n    `\\n               formats: text ${b.textAds}, image ${b.imageAds}, video ${b.videoAds}; where: ${where(b)}`)].join('\\n');\n});\n\nconst changeLines = !previousRun\n  ? ['First run: baseline saved, changes will be reported from the next run.']\n  : changes.length ? changes.map(c => `• ${c.message}`) : [`No notable changes since ${previousRun.slice(0, 10)}.`];\n\nconst report = [\n  `Competitor ads – last ${settings.lookbackDays} days, Google Ads Transparency (EEA + Turkey)`,\n  `${brands.length} brand/country combinations from ${rowsFromBigQuery} rows`,\n  '', 'CHANGES', ...changeLines, '', 'BY COUNTRY', ...tables,\n  ...(unmatchedAdvertisers.length ? ['', `Advertiser names that matched the search but no brand: ${unmatchedAdvertisers.slice(0, 10).join(', ')}`] : []),\n].join('\\n');\n\nconst notify = settings.notifyOn === 'always' || (settings.notifyOn === 'changes' && changes.length > 0);\n\n// Facts for the AI: only numbers the workflow measured\nconst facts = {\n  period_days: settings.lookbackDays,\n  previous_run: previousRun,\n  notable_changes: changes.map(c => c.message),\n  by_country: Object.fromEntries(countries.map(c => [c, brands.filter(b => b.country === c)\n    .map(b => ({ brand: b.brand, active: b.activeAds, new: b.newAds,\n      // With open-ended ads only the lower bound is real; the upper sum would leave those ads out\n      shown_range: b.openEnded ? [b.shownMin, null] : [b.shownMin, b.shownMax],\n      shown: shown(b).replace(/^shown /, ''),\n      open_ended: b.openEnded || 0,\n      text: b.textAds, image: b.imageAds, video: b.videoAds,\n      surfaces: Object.fromEntries(b.surfaces.map(x => [x.name, x.ads])) }))])),\n  notes: 'shown = the range to quote, already formatted (copy it as it is). shown_range = the same in plain numbers; null = no upper bound. ' +\n    'shown_range = how often the active ads have been shown so far in that country (Google gives a range, not an exact number). ' +\n    'An ad can run on several surfaces, so surface counts can add up to more than the active ads.',\n};\n\nreturn [{ json: {\n  notify,\n  changes: changes.length,\n  report,\n  headline: `📊 Competitor ads, last ${settings.lookbackDays} days: ${changes.length} notable ${changes.length === 1 ? 'change' : 'changes'}`,\n  changeText: changeLines.join('\\n'),\n  facts, // the next node checks the AI's text against these\n  prompt: 'Write the weekly competitor ad summary from these facts.\\n\\n' + JSON.stringify(facts, null, 2),\n} }];\n"
+      },
+      "id": "n12",
+      "position": [
+        1980,
+        100
+      ]
+    },
+    {
+      "name": "Analyst",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}",
+        "options": {
+          "systemMessage": "You write a short weekly summary of competitors' Google ads for a car-rental marketing and SEO team. You receive facts measured from Google's public Ads Transparency data: active and new ads per brand, country and format, and the notable changes since the last run.\n\nWrite at most 6 short lines in plain English:\n- Start with the most important change, if there is one. If there are none, say the market was stable. If previous_run is null, this is the first run: say nothing about changes or stability.\n- Then mention where each competitor is most active, how often their ads were shown (as a range), and any shift in formats (text, image, video) or surfaces (Search, YouTube, Shopping, ...).\n- If you suggest a reason for a change (a campaign, a season, a new market), mark it clearly as a guess.\n\nRules:\n- Use only the numbers in the facts. Never invent figures, spend, keywords or rankings: this data has none of those.\n- Ad counts and \"times shown\" are not spend. Times shown is a range from Google and counts since each ad started, not only this week: say \"at least\" or give the range, never an exact number.\n- One brand per line. Never give one number or range for two brands together.\n- For how often ads were shown, copy the brand's \"shown\" text exactly (for example \"48.0M–49.4M\" or \"104.8M+\"). Write other numbers with thousands separators (3,309).\n- Name a surface for a brand only if it is in that brand's surfaces in that country. Don't list every surface for every brand: name the one or two with the most ads.\n- Every line is checked against the facts automatically; lines that don't match are removed.\n- No headings, no emoji, no greeting.\n",
+          "maxIterations": 3
+        }
+      },
+      "id": "n13",
+      "position": [
+        2200,
+        100
+      ]
+    },
+    {
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "parameters": {
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "n14",
+      "position": [
+        2160,
+        320
+      ]
+    },
+    {
+      "name": "Check AI summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Check AI summary — the analyst's text is checked against the measured facts before anyone sees it.\n// A line is removed when it\n//   - talks about changes or a stable market on the first run (there is nothing to compare with yet),\n//   - contains a number that isn't in the facts (or within 5% of one, when the line says \"about\", \"over\", ...),\n//   - puts figures on two or more brands at once (\"SIXT and Europcar ... shown 48M–105M\": that range is one brand's),\n//   - names a surface for a brand that the brand doesn't use, or claims every brand uses it (\"all competitors ... on Maps\").\n//   - gives a range whose low end is above its high end.\n// What was removed is listed, so the check itself can be reviewed.\nconst summary = $('Summary').first().json;\nconst facts = summary.facts;\nconst text = String($input.first().json.output || '').trim();\n\n// ---------- What the facts allow ----------\nconst brands = Object.values(facts.by_country).flat();\nconst brandNames = [...new Set(brands.map(b => b.brand))];\nconst numbersOf = b => [b.active, b.new, b.shown_range[0], b.shown_range[1], b.open_ended, b.text, b.image, b.video, ...Object.values(b.surfaces)];\nconst allowed = new Set([facts.period_days, ...brands.flatMap(numbersOf)].filter(n => typeof n === 'number'));\nfor (const m of facts.notable_changes.join(' ').match(/\\d[\\d,.]*/g) || []) allowed.add(Number(m.replace(/,/g, '')));\nconst SURFACES = ['Search', 'YouTube', 'Shopping', 'Maps', 'Google Play', 'Display'];\n\n// \"29,671,000\" → 29671000, \"1.2M\" → 1200000, \"450k\" → 450000\nfunction numbersIn(line) {\n  const found = [];\n  const re = /(\\d{1,3}(?:[,.]\\d{3})+|\\d+(?:\\.\\d+)?)\\s*(million|m|k|thousand|%)?(?![\\w])/gi;\n  let m;\n  while ((m = re.exec(line))) {\n    let n = Number(m[1].replace(/[,](?=\\d{3})/g, '').replace(/\\.(?=\\d{3}(\\D|$))/g, ''));\n    const unit = (m[2] || '').toLowerCase();\n    if (unit === 'm' || unit === 'million') n *= 1e6;\n    if (unit === 'k' || unit === 'thousand') n *= 1e3;\n    if (unit === '%') continue; // percentages come from the change messages; they are checked there\n    found.push({ n, rounded: !Number.isInteger(Number(m[1])) || !!unit });\n  }\n  return found;\n}\nconst close = (n, approx) => allowed.has(n) || [...allowed].some(f => f > 0 && Math.abs(f - n) / f <= (approx ? 0.05 : 0.0005));\n\n// ---------- Check each line ----------\nconst lines = text.split(/\\n+/).map(l => l.trim()).filter(Boolean);\nconst kept = [];\nconst removed = [];\nfor (const line of lines) {\n  const lower = line.toLowerCase();\n  const named = brandNames.filter(b => lower.includes(b.toLowerCase()));\n  const nums = numbersIn(line);\n  const approx = /\\b(about|around|over|more than|nearly|almost|roughly|at least|~)\\b/i.test(line);\n  let why = '';\n  if (!facts.previous_run && /\\b(stable|no (notable )?changes?|since the last|compared (to|with) last|increase|decrease|grew|dropped|rose|fell)\\b/i.test(line)) {\n    why = 'first run: nothing to compare with yet';\n  } else if (named.length >= 2 && nums.length) {\n    why = 'figures for two or more brands in one line';\n  } else if (nums.some(x => !close(x.n, approx || x.rounded))) {\n    why = `number not in the data (${nums.filter(x => !close(x.n, approx || x.rounded)).map(x => x.n.toLocaleString('en')).join(', ')})`;\n  } else if ((() => {\n    // \"between X and Y\" or \"X–Y\": the low end must come first (\"from 150 to 120\" is a change, not a range)\n    const m = line.match(/between\\s+([\\d.,]+\\s*(?:m|k|million)?)\\s+and\\s+([\\d.,]+\\s*(?:m|k|million)?)/i)\n      || line.match(/([\\d.,]+\\s*(?:m|k)?)\\s*–\\s*([\\d.,]+\\s*(?:m|k)?)/i);\n    if (!m) return false;\n    const [a, b] = [numbersIn(m[1])[0], numbersIn(m[2])[0]];\n    return a && b && a.n > b.n;\n  })()) {\n    why = 'range is the wrong way round';\n  } else if (named.length === 1 && SURFACES.some(s => lower.includes(s.toLowerCase()) && !brands.some(b => b.brand === named[0] && s in b.surfaces))) {\n    why = `${named[0]} has no ads on ${SURFACES.filter(s => lower.includes(s.toLowerCase()) && !brands.some(b => b.brand === named[0] && s in b.surfaces)).join(', ')}`;\n  } else if (/\\ball (competitors|brands|advertisers)\\b/i.test(line)) {\n    const claimed = SURFACES.filter(s => lower.includes(s.toLowerCase()));\n    const missing = claimed.filter(s => brands.some(b => !(s in b.surfaces)));\n    if (missing.length) why = `not every brand runs ads on ${missing.join(', ')}`;\n  }\n  if (why) removed.push({ line, why }); else kept.push(line);\n}\n\nconst output = kept.join('\\n');\nconst note = removed.length ? `\\n(${removed.length} AI ${removed.length === 1 ? 'line' : 'lines'} removed by the fact check)` : '';\nreturn [{ json: { output: kept.length ? output + note : '', removed, checkedLines: lines.length } }];\n"
+      },
+      "id": "n15",
+      "position": [
+        2440,
+        100
+      ]
+    },
+    {
+      "name": "Build message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Build message — the Telegram message, laid out for a phone: changes first, then one small table per country\n// (sorted by total ads), then the AI's notes that passed the fact check. Sent with parse mode HTML.\nconst settings = $('Settings').first().json;\nconst summary = $('Summary').first().json;\nconst { brands, changes, previousRun } = $('Compare with last week').first().json;\nconst checked = $input.first().json;\n\nconst esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst num = n => Number(n || 0).toLocaleString('en');\n// 1234567 → \"1.2M\", 950000 → \"950k\"\nconst unit = n => n >= 1e9 ? ['B', 1e9] : n >= 1e6 ? ['M', 1e6] : n >= 1e3 ? ['k', 1e3] : ['', 1];\nconst short = n => { const [u, d] = unit(n); return (d === 1 ? String(n) : (n / d).toFixed(d === 1e3 ? 0 : 1)) + u; };\n// \"29.7–39.2M\" when both ends share a unit, \"950k–1.2M\" when not, \"104.8M+\" without an upper bound\nfunction range(b) {\n  if (b.openEnded) return `${short(b.shownMin)}+`;\n  if (!b.shownMax) return '–';\n  const [u1, d1] = unit(b.shownMin);\n  const [u2] = unit(b.shownMax);\n  if (u1 === u2 && d1 > 1) return `${(b.shownMin / d1).toFixed(d1 === 1e3 ? 0 : 1)}–${short(b.shownMax)}`;\n  return `${short(b.shownMin)}–${short(b.shownMax)}`;\n}\nconst NAMES = { DE: 'Germany', FR: 'France', IT: 'Italy', ES: 'Spain', NL: 'Netherlands', AT: 'Austria', BE: 'Belgium',\n  CH: 'Switzerland', PT: 'Portugal', PL: 'Poland', SE: 'Sweden', DK: 'Denmark', TR: 'Turkey', IE: 'Ireland' };\nconst flag = cc => /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map(c => 0x1F1E6 + c.charCodeAt(0) - 65)) : '';\nlet today;\ntry { today = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Berlin' }); }\ncatch (e) { today = new Date().toISOString().slice(0, 10); }\n\n// ---------- Changes ----------\nconst MAX_CHANGES = 8;\nconst changeLines = !previousRun\n  ? ['First run: this week is the baseline. Changes are reported from the next run.']\n  : changes.length\n    ? [...changes.slice(0, MAX_CHANGES).map(c => `• ${esc(c.message)}`), ...(changes.length > MAX_CHANGES ? [`• … and ${changes.length - MAX_CHANGES} more in n8n`] : [])]\n    : [`No notable changes since ${previousRun.slice(0, 10)}.`];\n\n// ---------- One table per country, biggest market first ----------\nconst W = { brand: 11, ads: 6, fresh: 4 };\nconst countries = [...new Set(brands.map(b => b.country))]\n  .map(c => ({ c, total: brands.filter(b => b.country === c).reduce((s, b) => s + b.activeAds, 0) }))\n  .sort((a, b) => b.total - a.total).map(x => x.c);\nconst tables = countries.map(cc => {\n  const rows = brands.filter(b => b.country === cc).sort((a, b) => b.activeAds - a.activeAds);\n  const head = `${'Brand'.padEnd(W.brand)} ${'Ads'.padStart(W.ads)} ${'New'.padStart(W.fresh)}  Shown`;\n  const body = rows.map(b => `${b.brand.slice(0, W.brand).padEnd(W.brand)} ${num(b.activeAds).padStart(W.ads)} ${num(b.newAds).padStart(W.fresh)}  ${range(b)}`);\n  return `${flag(cc)} <b>${esc(NAMES[cc] || cc)}</b>\\n<pre>${esc([head, ...body].join('\\n'))}</pre>`;\n});\n\n// ---------- AI notes, only what passed the fact check ----------\nconst notes = String(checked.output || '').split('\\n').filter(l => l && !/^\\(\\d+ AI lines? removed/.test(l));\nconst removed = (checked.removed || []).length;\nconst aiBlock = notes.length\n  ? ['<b>🧠 AI notes</b> <i>(checked against the data – still check before acting)</i>', ...notes.map(l => `• ${esc(l)}`),\n     ...(removed ? [`<i>${removed} ${removed === 1 ? 'line' : 'lines'} removed by the fact check</i>`] : [])]\n  : removed ? [`<i>🧠 AI notes: all ${removed} lines failed the fact check and were left out</i>`] : [];\n\nconst parts = [\n  `📊 <b>Competitor ads</b> · last ${settings.lookbackDays} days`,\n  `<i>${esc(today)} · Google Ads Transparency · \"Shown\" = times shown so far (Google gives a range)</i>`,\n  '', '<b>Changes</b>', ...changeLines,\n  '', ...tables.flatMap(t => [t, '']),\n  ...(aiBlock.length ? [...aiBlock, ''] : []),\n  '<i>Formats, surfaces and full numbers: n8n → SEO – Competitor ads → Summary</i>',\n];\nlet message = parts.join('\\n');\n// Telegram's limit is 4096 characters: drop the smallest countries first, never cut inside a tag\nwhile (message.length > 4000 && tables.length > 1) {\n  tables.pop();\n  message = [...parts.slice(0, 5 + changeLines.length), ...tables.flatMap(t => [t, '']), '<i>More countries in n8n.</i>', '',\n    ...(aiBlock.length ? [...aiBlock, ''] : []), parts[parts.length - 1]].join('\\n');\n}\nreturn [{ json: { message, report: summary.report } }];\n"
+      },
+      "id": "n16",
+      "position": [
+        2660,
+        100
+      ]
+    },
+    {
+      "name": "Send message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c16",
+              "leftValue": "={{ $('Summary').first().json.notify }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "n17",
+      "position": [
+        2880,
+        100
+      ]
+    },
+    {
+      "name": "Telegram summary",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "parameters": {
+        "chatId": "YOUR_CHAT_ID",
+        "text": "={{ $('Build message').first().json.message }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "n18",
+      "position": [
+        3100,
+        20
+      ]
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Monday at 07:10": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Load history",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load history": {
+      "main": [
+        [
+          {
+            "node": "Build query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build query": {
+      "main": [
+        [
+          {
+            "node": "BigQuery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BigQuery": {
+      "main": [
+        [
+          {
+            "node": "Group by brand",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Group by brand": {
+      "main": [
+        [
+          {
+            "node": "Compare with last week",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare with last week": {
+      "main": [
+        [
+          {
+            "node": "Prepare rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare rows": {
+      "main": [
+        [
+          {
+            "node": "Save results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save results": {
+      "main": [
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary": {
+      "main": [
+        [
+          {
+            "node": "Analyst",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyst": {
+      "main": [
+        [
+          {
+            "node": "Check AI summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check AI summary": {
+      "main": [
+        [
+          {
+            "node": "Build message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build message": {
+      "main": [
+        [
+          {
+            "node": "Send message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send message?": {
+      "main": [
+        [
+          {
+            "node": "Telegram summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Analyst",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
