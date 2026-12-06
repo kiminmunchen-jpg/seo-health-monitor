@@ -87,6 +87,17 @@ class Flow:
                                         "options": {"systemMessage": (SRC / instructions_file).read_text(encoding="utf-8"),
                                                     "maxIterations": 3}}}, x, y)
 
+    def sheets(self, name, operation, sheet_name, x, y, matching_column=None):
+        params = {"authentication": "serviceAccount", "operation": operation,
+                  "documentId": {"__rl": True, "mode": "id", "value": self.local.get("spreadsheetId", "YOUR_SPREADSHEET_ID")},
+                  "sheetName": {"__rl": True, "mode": "name", "value": sheet_name}, "options": {}}
+        if operation == "update":
+            params["columns"] = {"mappingMode": "autoMapInputData", "value": {}, "matchingColumns": [matching_column], "schema": []}
+        node = {"name": name, "type": "n8n-nodes-base.googleSheets", "typeVersion": 4.5, "parameters": params}
+        if self.local.get("googleApi"):
+            node["credentials"] = {"googleApi": self.local["googleApi"]}
+        return self.add(node, x, y)
+
     def telegram(self, name, text_expr, x, y):
         return self.add({"name": name, "type": "n8n-nodes-base.telegram", "typeVersion": 1.2, "parameters": {
             "chatId": self.local.get("telegramChatId", "YOUR_CHAT_ID"), "text": text_expr,
@@ -140,35 +151,55 @@ def redirect_checker(local):
 
 
 def keyword_clustering(local):
+    from_sheet = bool(local.get("spreadsheetId"))
     f = Flow("SEO – Keyword clustering", local)
     f.note("## Keyword clustering and search intent\nGemini groups the keywords and labels each group's intent; the workflow then "
            "checks every answer against the input (nothing invented, nothing lost) and finds the best existing page for each "
-           "group by matching its most distinctive words with the site's URLs. No good match = possible content gap.\n\n"
-           "**Form address:** open *Keyword form* → *Test URL*. Results are saved in the data table *keyword_clusters*.",
-           0, -340, 1100, 240)
+           "group: the page must contain the group's distinctive word and topic word, and its URL should be mostly about the "
+           "group. No good match = possible content gap.\n\n"
+           + ("**Weekly (Mondays 06:30) or Execute workflow:** reads new rows from the *Keywords* tab of the SEO Overview sheet "
+              "and writes the results back. **Form** (*Keyword form* → Test URL): one-off checks. Results also go to *keyword_clusters*."
+              if from_sheet else
+              "**Form address:** open *Keyword form* → *Test URL*. Results are saved in the data table *keyword_clusters*."),
+           0, -360, 1200, 260)
     form = f.form_trigger("Keyword form", "Keyword clustering",
                           "Paste keywords (one per line, or a CSV export: the first column is used).",
                           [{"fieldLabel": "Keywords", "fieldType": "textarea", "requiredField": True},
                            {"fieldLabel": "Market", "requiredField": False, "placeholder": "Germany (German)"},
                            {"fieldLabel": "Site or pages", "fieldType": "textarea", "requiredField": False,
                             "placeholder": "https://www.example.com/  (or a sitemap URL, or a list of page URLs)"}], 0, 0)
-    manual = f.manual(0, 220, "Run with example")
-    example = f.code("Example keywords", "keywords/sample_input.js", 220, 220)
-    prepare = f.code("Prepare keywords", "keywords/prepare.js", 440, 100)
-    agent = f.agent("Cluster with AI", "={{ $json.prompt }}", "keywords/ai_instructions.md", 680, 100)
-    model = f.gemini("Google Gemini Chat Model", 640, 320)
-    merge = f.code("Check and merge clusters", "keywords/merge_clusters.js", 940, 100)
-    match = f.code("Match pages", "keywords/match_pages.js", 1160, 100)
-    rows = f.code("Rows for the table", "keywords/rows.js", 1380, 0)
-    save = f.table("Save results", "insert", 1600, 0)
-    report = f.code("Write report", "keywords/report.js", 1380, 220)
-    from_form = f.if_true("Started from the form?", "={{ $('Keyword form').isExecuted }}", 1600, 220)
-    end = f.form_end("Show result", "Keyword clustering finished", "={{ $('Write report').first().json.report }}", 1820, 160)
+    prepare = f.code("Prepare keywords", "keywords/prepare.js", 660, 100)
+    if from_sheet:
+        manual = f.manual(0, 200, "Run now (from the sheet)")
+        weekly = f.schedule("Every Monday at 06:30", {"field": "weeks", "triggerAtDay": [1], "triggerAtHour": 6, "triggerAtMinute": 30}, 0, 380)
+        read = f.sheets("Read keyword sheet", "read", "Keywords", 220, 290)
+        pick = f.code("Pick new keywords", "keywords/pick_from_sheet.js", 440, 290)
+        f.link(manual, read)
+        f.chain(weekly, read, pick, prepare)
+    else:
+        manual = f.manual(0, 220, "Run with example")
+        example = f.code("Example keywords", "keywords/sample_input.js", 220, 220)
+        f.chain(manual, example, prepare)
+    agent = f.agent("Cluster with AI", "={{ $json.prompt }}", "keywords/ai_instructions.md", 900, 100)
+    model = f.gemini("Google Gemini Chat Model", 860, 320)
+    merge = f.code("Check and merge clusters", "keywords/merge_clusters.js", 1160, 100)
+    match = f.code("Match pages", "keywords/match_pages.js", 1380, 100)
+    rows = f.code("Rows for the table", "keywords/rows.js", 1600, -40)
+    save = f.table("Save results", "insert", 1820, -40)
+    report = f.code("Write report", "keywords/report.js", 1600, 300)
+    from_form = f.if_true("Started from the form?", "={{ $('Keyword form').isExecuted }}", 1820, 300)
+    end = f.form_end("Show result", "Keyword clustering finished", "={{ $('Write report').first().json.report }}", 2040, 240)
     f.link(form, prepare)
-    f.chain(manual, example, prepare, agent, merge, match, rows, save)
+    f.chain(prepare, agent, merge, match, rows, save)
     f.chain(match, report, from_form)
     f.link(from_form, end, 0)
     f.link(model, agent, 0, "ai_languageModel")
+    if from_sheet:
+        sheet_rows = f.code("Rows for the sheet", "keywords/rows_for_sheet.js", 1600, 130)
+        from_sheet_if = f.if_true("Started from the sheet?", "={{ $('Read keyword sheet').isExecuted }}", 1820, 130)
+        update = f.sheets("Write results to the sheet", "update", "Keywords", 2040, 100, matching_column="Keyword")
+        f.chain(match, sheet_rows, from_sheet_if)
+        f.link(from_sheet_if, update, 0)
     return f
 
 

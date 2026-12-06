@@ -6,15 +6,15 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "parameters": {
-        "content": "## Keyword clustering and search intent\nGemini groups the keywords and labels each group's intent; the workflow then checks every answer against the input (nothing invented, nothing lost) and finds the best existing page for each group by matching its most distinctive words with the site's URLs. No good match = possible content gap.\n\n**Form address:** open *Keyword form* → *Test URL*. Results are saved in the data table *keyword_clusters*.",
-        "width": 1100,
-        "height": 240,
+        "content": "## Keyword clustering and search intent\nGemini groups the keywords and labels each group's intent; the workflow then checks every answer against the input (nothing invented, nothing lost) and finds the best existing page for each group: the page must contain the group's distinctive word and topic word, and its URL should be mostly about the group. No good match = possible content gap.\n\n**Form address:** open *Keyword form* → *Test URL*. Results are saved in the data table *keyword_clusters*.",
+        "width": 1200,
+        "height": 260,
         "color": 7
       },
       "id": "n1",
       "position": [
         0,
-        -340
+        -360
       ]
     },
     {
@@ -53,11 +53,24 @@
       ]
     },
     {
+      "name": "Prepare keywords",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Prepare keywords — cleans the keyword list, collects the site's page URLs (from a list, a sitemap,\n// or a domain's robots.txt) and splits the keywords into chunks for the AI, one item per chunk.\n// ---- Shared helpers (copied into each Code node at build time; n8n Code nodes can't import files) ----\n// The n8n Code sandbox has no URL class, so URLs are handled with small string helpers.\n\nconst USER_AGENT = 'SEO-Health-Monitor/0.5 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)';\n\n// origin(\"https://www.sixt.de/a/b?x=1\") -> \"https://www.sixt.de\"\nfunction origin(url) {\n  const match = String(url).match(/^(https?:\\/\\/[^\\/?#]+)/i);\n  return match ? match[1].toLowerCase() : '';\n}\n\n// Turn a link (absolute, //host, /path or relative) into a full URL\nfunction resolve(href, base) {\n  href = String(href).trim().split('#')[0];\n  if (/^https?:\\/\\//i.test(href)) return href;\n  if (href.startsWith('//')) return base.split(':')[0] + ':' + href;\n  if (href.startsWith('/')) return origin(base) + href;\n  return base.split('#')[0].split('?')[0].replace(/[^\\/]*$/, '') + href;\n}\n\n// Comparable form: lowercase scheme and host, no #fragment, no trailing slash difference\nfunction normalise(url) {\n  const full = String(url).trim().split('#')[0];\n  const host = origin(full);\n  return (host + (host ? full.slice(host.length) : full)).replace(/\\/$/, '');\n}\n\n// All attributes of one HTML tag, e.g. <meta name=\"robots\" content=\"noindex\">\nfunction attributes(tag) {\n  const attrs = {};\n  const pattern = /([a-zA-Z:-]+)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|([^\\s>]+))/g;\n  let match;\n  while ((match = pattern.exec(tag)) !== null) attrs[match[1].toLowerCase()] = (match[3] ?? match[4] ?? match[5] ?? '').trim();\n  return attrs;\n}\nconst tags = (html, name) => (String(html).match(new RegExp(`<${name}\\\\b[^>]*>`, 'gi')) || []).map(attributes);\n\n// Lowercase header names, values as text\nconst lowerHeaders = headers => Object.fromEntries(Object.entries(headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));\n\n// Pause between requests (skipped if the sandbox has no timer)\nconst sleep = ms => (typeof setTimeout === 'function' ? new Promise(done => setTimeout(done, ms)) : Promise.resolve());\n\n// Short fingerprint of a text (FNV-1a), to notice when a file changed\nfunction fingerprint(text) {\n  let hash = 0x811c9dc5;\n  for (let i = 0; i < text.length; i++) {\n    hash ^= text.charCodeAt(i);\n    hash = Math.imul(hash, 0x01000193) >>> 0;\n  }\n  return hash.toString(16).padStart(8, '0');\n}\n\n// One GET request through n8n's own HTTP helper. Never throws: errors come back as { error }.\n// followRedirects false = report a 301 as a 301 instead of silently following it.\nasync function fetchUrl(helpers, url, { followRedirects = true, timeout = 15000 } = {}) {\n  try {\n    const res = await helpers.httpRequest({\n      method: 'GET',\n      url,\n      headers: { 'User-Agent': USER_AGENT },\n      returnFullResponse: true,\n      ignoreHttpStatusErrors: true,\n      disableFollowRedirect: !followRedirects,\n      timeout,\n      json: false,\n    });\n    const body = typeof res.body === 'string' ? res.body : (res.body == null ? '' : String(res.body));\n    return { status: Number(res.statusCode), headers: lowerHeaders(res.headers), body };\n  } catch (e) {\n    return { status: null, headers: {}, body: '', error: e.message || String(e) };\n  }\n}\n// ---- end of shared helpers ----\n\nconst MAX_KEYWORDS = 300;\nconst CHUNK_SIZE = 120;\nconst MAX_PAGES = 60000;\nconst MAX_CHILD_SITEMAPS = 40; // sixt.de has about 34: read them all, so every template can be matched\nconst input = $input.first().json;\n\n// ---- Keywords: one per line (or comma/semicolon/tab separated); for CSV exports the first column is used\nconst keywords = [];\nfor (const raw of String(input.Keywords || '').split(/\\r?\\n/)) {\n  const cells = raw.includes('\\t') || raw.includes(';') ? raw.split(/[\\t;]/) : raw.split(',');\n  if (/^\\s*\"?(keywords?|query|queries|suchbegriff)\"?\\s*$/i.test(cells[0])) continue; // header row of an export\n  const parts = /\\d/.test(cells[1] || '') ? [cells[0]] : cells; // \"keyword, volume\" rows: keep the keyword\n  for (const part of parts) {\n    const k = part.trim().toLowerCase().replace(/\\s+/g, ' ').replace(/^\"|\"$/g, '');\n    if (!k || k === 'keyword' || k === 'keywords' || /^\\d+$/.test(k)) continue;\n    if (!keywords.includes(k)) keywords.push(k);\n  }\n}\nif (keywords.length === 0) throw new Error('No keywords given. Paste one keyword per line.');\nconst dropped = Math.max(0, keywords.length - MAX_KEYWORDS);\nkeywords.length = Math.min(keywords.length, MAX_KEYWORDS);\n\n// ---- Pages to match against\nconst urls = (String(input['Site or pages'] || '').match(/https?:\\/\\/[^\\s,;\"'<>]+/gi) || []);\nlet pages = [];\nlet pagesSource = 'none given';\nconst locsIn = xml => (xml.match(/<loc>\\s*([^<]+?)\\s*<\\/loc>/gi) || []).map(t => t.replace(/<\\/?loc>/gi, '').trim().replace(/&amp;/g, '&'));\n\nasync function readSitemap(url) {\n  const res = await fetchUrl(this.helpers, url);\n  if (res.status !== 200) return [];\n  if (/<sitemapindex\\b/i.test(res.body)) {\n    const children = locsIn(res.body).filter(u => !u.endsWith('.gz'));\n    const picked = [];\n    for (let i = 0; i < Math.min(MAX_CHILD_SITEMAPS, children.length); i++) {\n      picked.push(children[Math.floor(i * children.length / Math.min(MAX_CHILD_SITEMAPS, children.length))]);\n    }\n    const found = [];\n    for (const child of picked) {\n      const c = await fetchUrl(this.helpers, child);\n      await sleep(300);\n      if (c.status === 200) found.push(...locsIn(c.body));\n    }\n    return found;\n  }\n  return locsIn(res.body);\n}\n\nif (urls.length === 1 && !/\\.xml(\\?|$)/i.test(urls[0]) && /^https?:\\/\\/[^\\/]+\\/?$/.test(urls[0])) {\n  // A bare domain: find its sitemap through robots.txt\n  const robots = await fetchUrl(this.helpers, origin(urls[0]) + '/robots.txt');\n  const sitemap = (robots.body.match(/^\\s*sitemap\\s*:\\s*(\\S+)/im) || [])[1];\n  if (sitemap) { pages = await readSitemap.call(this, sitemap); pagesSource = `sitemap ${sitemap} (via robots.txt)`; }\n  else pagesSource = `no sitemap found in ${origin(urls[0])}/robots.txt`;\n} else if (urls.length === 1 && /\\.xml(\\?|$)/i.test(urls[0])) {\n  pages = await readSitemap.call(this, urls[0]);\n  pagesSource = `sitemap ${urls[0]}`;\n} else if (urls.length > 0) {\n  pages = urls;\n  pagesSource = `${urls.length} pages pasted in`;\n}\npages = [...new Set(pages)].slice(0, MAX_PAGES);\n\n// ---- One item per chunk; the prompt text for the AI is built here\nconst market = String(input.Market || 'not specified').trim();\nconst chunks = [];\nfor (let i = 0; i < keywords.length; i += CHUNK_SIZE) chunks.push(keywords.slice(i, i + CHUNK_SIZE));\n\nreturn chunks.map((chunk, index) => ({\n  json: {\n    chunkIndex: index,\n    keywords: chunk,\n    prompt: `Market: ${market}\\nGroup these ${chunk.length} search keywords. Return JSON only.\\n\\n${JSON.stringify(chunk)}`,\n    // Shared details, kept on the first item only\n    ...(index === 0 ? { market, pages, pagesSource, totalKeywords: keywords.length, dropped } : {}),\n  },\n}));\n"
+      },
+      "id": "n3",
+      "position": [
+        660,
+        100
+      ]
+    },
+    {
       "name": "Run with example",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
       "parameters": {},
-      "id": "n3",
+      "id": "n4",
       "position": [
         0,
         220
@@ -70,23 +83,10 @@
       "parameters": {
         "jsCode": "// Example input for a manual run. In daily use, fill in the form instead.\n// These are example search queries for the German market, not real search volumes.\nconst keywords = [\n  'mietwagen münchen', 'auto mieten münchen', 'mietwagen münchen flughafen', 'autovermietung münchen flughafen',\n  'mietwagen berlin', 'auto mieten berlin', 'mietwagen berlin hauptbahnhof', 'mietwagen hamburg', 'autovermietung hamburg',\n  'transporter mieten', 'transporter mieten münchen', 'umzugswagen mieten', 'lkw mieten 7 5 t',\n  'elektroauto mieten', 'tesla mieten', 'e auto mieten berlin',\n  'cabrio mieten', 'sportwagen mieten', 'porsche mieten', 'luxusauto mieten',\n  'mietwagen ohne kreditkarte', 'mietwagen mit debitkarte', 'mietwagen ab 18', 'mietwagen fahrer unter 25',\n  'was bedeutet acriss code', 'mietwagen versicherung erklärt', 'vollkasko ohne selbstbeteiligung mietwagen',\n  'mietwagen maut österreich', 'vignette mietwagen schweiz',\n  'einwegmiete auto', 'mietwagen langzeitmiete', 'auto abo', 'auto für einen monat mieten',\n  'sixt kundenservice', 'sixt app', 'sixt öffnungszeiten münchen',\n  'mietwagen mallorca', 'mietwagen mallorca flughafen', 'mietwagen lissabon', 'mietwagen nizza flughafen',\n].join('\\n');\n\nreturn [{ json: {\n  Keywords: keywords,\n  Market: 'Germany (German)',\n  'Site or pages': 'https://www.sixt.de/',\n} }];\n"
       },
-      "id": "n4",
+      "id": "n5",
       "position": [
         220,
         220
-      ]
-    },
-    {
-      "name": "Prepare keywords",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "parameters": {
-        "jsCode": "// Prepare keywords — cleans the keyword list, collects the site's page URLs (from a list, a sitemap,\n// or a domain's robots.txt) and splits the keywords into chunks for the AI, one item per chunk.\n// ---- Shared helpers (copied into each Code node at build time; n8n Code nodes can't import files) ----\n// The n8n Code sandbox has no URL class, so URLs are handled with small string helpers.\n\nconst USER_AGENT = 'SEO-Health-Monitor/0.5 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)';\n\n// origin(\"https://www.sixt.de/a/b?x=1\") -> \"https://www.sixt.de\"\nfunction origin(url) {\n  const match = String(url).match(/^(https?:\\/\\/[^\\/?#]+)/i);\n  return match ? match[1].toLowerCase() : '';\n}\n\n// Turn a link (absolute, //host, /path or relative) into a full URL\nfunction resolve(href, base) {\n  href = String(href).trim().split('#')[0];\n  if (/^https?:\\/\\//i.test(href)) return href;\n  if (href.startsWith('//')) return base.split(':')[0] + ':' + href;\n  if (href.startsWith('/')) return origin(base) + href;\n  return base.split('#')[0].split('?')[0].replace(/[^\\/]*$/, '') + href;\n}\n\n// Comparable form: lowercase scheme and host, no #fragment, no trailing slash difference\nfunction normalise(url) {\n  const full = String(url).trim().split('#')[0];\n  const host = origin(full);\n  return (host + (host ? full.slice(host.length) : full)).replace(/\\/$/, '');\n}\n\n// All attributes of one HTML tag, e.g. <meta name=\"robots\" content=\"noindex\">\nfunction attributes(tag) {\n  const attrs = {};\n  const pattern = /([a-zA-Z:-]+)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|([^\\s>]+))/g;\n  let match;\n  while ((match = pattern.exec(tag)) !== null) attrs[match[1].toLowerCase()] = (match[3] ?? match[4] ?? match[5] ?? '').trim();\n  return attrs;\n}\nconst tags = (html, name) => (String(html).match(new RegExp(`<${name}\\\\b[^>]*>`, 'gi')) || []).map(attributes);\n\n// Lowercase header names, values as text\nconst lowerHeaders = headers => Object.fromEntries(Object.entries(headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));\n\n// Pause between requests (skipped if the sandbox has no timer)\nconst sleep = ms => (typeof setTimeout === 'function' ? new Promise(done => setTimeout(done, ms)) : Promise.resolve());\n\n// Short fingerprint of a text (FNV-1a), to notice when a file changed\nfunction fingerprint(text) {\n  let hash = 0x811c9dc5;\n  for (let i = 0; i < text.length; i++) {\n    hash ^= text.charCodeAt(i);\n    hash = Math.imul(hash, 0x01000193) >>> 0;\n  }\n  return hash.toString(16).padStart(8, '0');\n}\n\n// One GET request through n8n's own HTTP helper. Never throws: errors come back as { error }.\n// followRedirects false = report a 301 as a 301 instead of silently following it.\nasync function fetchUrl(helpers, url, { followRedirects = true, timeout = 15000 } = {}) {\n  try {\n    const res = await helpers.httpRequest({\n      method: 'GET',\n      url,\n      headers: { 'User-Agent': USER_AGENT },\n      returnFullResponse: true,\n      ignoreHttpStatusErrors: true,\n      disableFollowRedirect: !followRedirects,\n      timeout,\n      json: false,\n    });\n    const body = typeof res.body === 'string' ? res.body : (res.body == null ? '' : String(res.body));\n    return { status: Number(res.statusCode), headers: lowerHeaders(res.headers), body };\n  } catch (e) {\n    return { status: null, headers: {}, body: '', error: e.message || String(e) };\n  }\n}\n// ---- end of shared helpers ----\n\nconst MAX_KEYWORDS = 300;\nconst CHUNK_SIZE = 120;\nconst MAX_PAGES = 60000;\nconst MAX_CHILD_SITEMAPS = 40; // sixt.de has about 34: read them all, so every template can be matched\nconst input = $input.first().json;\n\n// ---- Keywords: one per line (or comma/semicolon/tab separated); for CSV exports the first column is used\nconst keywords = [];\nfor (const raw of String(input.Keywords || '').split(/\\r?\\n/)) {\n  const cells = raw.includes('\\t') || raw.includes(';') ? raw.split(/[\\t;]/) : raw.split(',');\n  if (/^\\s*\"?(keywords?|query|queries|suchbegriff)\"?\\s*$/i.test(cells[0])) continue; // header row of an export\n  const parts = /\\d/.test(cells[1] || '') ? [cells[0]] : cells; // \"keyword, volume\" rows: keep the keyword\n  for (const part of parts) {\n    const k = part.trim().toLowerCase().replace(/\\s+/g, ' ').replace(/^\"|\"$/g, '');\n    if (!k || k === 'keyword' || k === 'keywords' || /^\\d+$/.test(k)) continue;\n    if (!keywords.includes(k)) keywords.push(k);\n  }\n}\nif (keywords.length === 0) throw new Error('No keywords given. Paste one keyword per line.');\nconst dropped = Math.max(0, keywords.length - MAX_KEYWORDS);\nkeywords.length = Math.min(keywords.length, MAX_KEYWORDS);\n\n// ---- Pages to match against\nconst urls = (String(input['Site or pages'] || '').match(/https?:\\/\\/[^\\s,;\"'<>]+/gi) || []);\nlet pages = [];\nlet pagesSource = 'none given';\nconst locsIn = xml => (xml.match(/<loc>\\s*([^<]+?)\\s*<\\/loc>/gi) || []).map(t => t.replace(/<\\/?loc>/gi, '').trim().replace(/&amp;/g, '&'));\n\nasync function readSitemap(url) {\n  const res = await fetchUrl(this.helpers, url);\n  if (res.status !== 200) return [];\n  if (/<sitemapindex\\b/i.test(res.body)) {\n    const children = locsIn(res.body).filter(u => !u.endsWith('.gz'));\n    const picked = [];\n    for (let i = 0; i < Math.min(MAX_CHILD_SITEMAPS, children.length); i++) {\n      picked.push(children[Math.floor(i * children.length / Math.min(MAX_CHILD_SITEMAPS, children.length))]);\n    }\n    const found = [];\n    for (const child of picked) {\n      const c = await fetchUrl(this.helpers, child);\n      await sleep(300);\n      if (c.status === 200) found.push(...locsIn(c.body));\n    }\n    return found;\n  }\n  return locsIn(res.body);\n}\n\nif (urls.length === 1 && !/\\.xml(\\?|$)/i.test(urls[0]) && /^https?:\\/\\/[^\\/]+\\/?$/.test(urls[0])) {\n  // A bare domain: find its sitemap through robots.txt\n  const robots = await fetchUrl(this.helpers, origin(urls[0]) + '/robots.txt');\n  const sitemap = (robots.body.match(/^\\s*sitemap\\s*:\\s*(\\S+)/im) || [])[1];\n  if (sitemap) { pages = await readSitemap.call(this, sitemap); pagesSource = `sitemap ${sitemap} (via robots.txt)`; }\n  else pagesSource = `no sitemap found in ${origin(urls[0])}/robots.txt`;\n} else if (urls.length === 1 && /\\.xml(\\?|$)/i.test(urls[0])) {\n  pages = await readSitemap.call(this, urls[0]);\n  pagesSource = `sitemap ${urls[0]}`;\n} else if (urls.length > 0) {\n  pages = urls;\n  pagesSource = `${urls.length} pages pasted in`;\n}\npages = [...new Set(pages)].slice(0, MAX_PAGES);\n\n// ---- One item per chunk; the prompt text for the AI is built here\nconst market = String(input.Market || 'not specified').trim();\nconst chunks = [];\nfor (let i = 0; i < keywords.length; i += CHUNK_SIZE) chunks.push(keywords.slice(i, i + CHUNK_SIZE));\n\nreturn chunks.map((chunk, index) => ({\n  json: {\n    chunkIndex: index,\n    keywords: chunk,\n    prompt: `Market: ${market}\\nGroup these ${chunk.length} search keywords. Return JSON only.\\n\\n${JSON.stringify(chunk)}`,\n    // Shared details, kept on the first item only\n    ...(index === 0 ? { market, pages, pagesSource, totalKeywords: keywords.length, dropped } : {}),\n  },\n}));\n"
-      },
-      "id": "n5",
-      "position": [
-        440,
-        100
       ]
     },
     {
@@ -104,7 +104,7 @@
       },
       "id": "n6",
       "position": [
-        680,
+        900,
         100
       ]
     },
@@ -119,7 +119,7 @@
       },
       "id": "n7",
       "position": [
-        640,
+        860,
         320
       ]
     },
@@ -132,7 +132,7 @@
       },
       "id": "n8",
       "position": [
-        940,
+        1160,
         100
       ]
     },
@@ -145,7 +145,7 @@
       },
       "id": "n9",
       "position": [
-        1160,
+        1380,
         100
       ]
     },
@@ -158,8 +158,8 @@
       },
       "id": "n10",
       "position": [
-        1380,
-        0
+        1600,
+        -40
       ]
     },
     {
@@ -183,8 +183,8 @@
       },
       "id": "n11",
       "position": [
-        1600,
-        0
+        1820,
+        -40
       ]
     },
     {
@@ -196,8 +196,8 @@
       },
       "id": "n12",
       "position": [
-        1380,
-        220
+        1600,
+        300
       ]
     },
     {
@@ -230,8 +230,8 @@
       },
       "id": "n13",
       "position": [
-        1600,
-        220
+        1820,
+        300
       ]
     },
     {
@@ -246,23 +246,12 @@
       },
       "id": "n14",
       "position": [
-        1820,
-        160
+        2040,
+        240
       ]
     }
   ],
   "connections": {
-    "Keyword form": {
-      "main": [
-        [
-          {
-            "node": "Prepare keywords",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Run with example": {
       "main": [
         [
@@ -275,6 +264,17 @@
       ]
     },
     "Example keywords": {
+      "main": [
+        [
+          {
+            "node": "Prepare keywords",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keyword form": {
       "main": [
         [
           {

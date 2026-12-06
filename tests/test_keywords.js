@@ -74,5 +74,37 @@ const { createRunner, fakeWeb } = require('./harness');
   // The sample input itself parses
   const sampleChunks = await run('keywords/prepare.js', 'Prepare keywords', sample, { helpers: web });
   assert.strictEqual(sampleChunks[0].json.totalKeywords, 40);
+
+  // ---------- From the Google Sheet ----------
+  const sheet = [
+    { row_number: 2, Keyword: 'Mietwagen München', Market: 'Germany (German)', Cluster: '' },
+    { row_number: 3, Keyword: 'mietwagen berlin', Market: '', Cluster: 'car rental berlin' },       // done already
+    { row_number: 4, Keyword: 'mietwagen hamburg', Market: 'Germany (German)' },
+    { row_number: 5, Keyword: 'car hire london', Market: 'United Kingdom (English)' },              // next run
+    { row_number: 6, Keyword: '', Market: 'Germany (German)' },                                     // empty row
+    { row_number: 7, Keyword: 'sixt app', Market: 'Germany (German)' },
+  ];
+  const picked = (await run('keywords/pick_from_sheet.js', 'Pick new keywords', sheet.map(json => ({ json }))))[0].json;
+  assert.deepStrictEqual(picked.sheetRows.map(r => r.original), ['Mietwagen München', 'mietwagen hamburg', 'sixt app']);
+  assert.strictEqual(picked['Site or pages'], 'https://www.sixt.de/');
+  assert.deepStrictEqual(picked.otherMarkets, ['United Kingdom (English)']);
+  const nothing = await run('keywords/pick_from_sheet.js', 'Pick new keywords', [{ json: { Keyword: 'x', Cluster: 'done' } }]);
+  assert.deepStrictEqual(nothing, [], 'nothing new: the workflow stops');
+
+  await run('keywords/pick_from_sheet.js', 'Pick new keywords', sheet.map(json => ({ json })));
+  const sheetChunks = await run('keywords/prepare.js', 'Prepare keywords', [{ json: picked }], { helpers: web });
+  assert.deepStrictEqual(sheetChunks[0].json.keywords, ['mietwagen münchen', 'mietwagen hamburg', 'sixt app']);
+  const sheetAnswer = { output: JSON.stringify({ clusters: [
+    { name: 'car rental munich', intent: 'transactional', keywords: ['mietwagen münchen'] },
+    { name: 'car rental hamburg', intent: 'transactional', keywords: ['mietwagen hamburg'] },
+  ] }) };
+  const sheetMerged = await run('keywords/merge_clusters.js', 'Check and merge clusters', [{ json: sheetAnswer }]);
+  const sheetMatched = await run('keywords/match_pages.js', 'Match pages', sheetMerged);
+  const updates = (await run('keywords/rows_for_sheet.js', 'Rows for the sheet', sheetMatched)).map(r => r.json);
+  assert.deepStrictEqual(updates.map(u => u.Keyword), ['Mietwagen München', 'mietwagen hamburg'], 'original spelling kept; unclustered "sixt app" left for next run');
+  assert.strictEqual(updates[0]['Suggested page'], 'https://www.sixt.de/mietwagen/deutschland/muenchen/');
+  assert.strictEqual(updates[1]['Content gap'], 'TRUE');
+  assert.deepStrictEqual(Object.keys(updates[0]), ['Keyword', 'Cluster', 'Intent', 'Suggested page', 'Match score', 'Content gap', 'Clustered at (UTC)']);
+
   console.log('\nKeyword clustering: all tests passed.');
 })().catch(e => { console.error(e); process.exit(1); });
