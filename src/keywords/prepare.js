@@ -3,8 +3,8 @@
 // @include lib/web.js
 const MAX_KEYWORDS = 300;
 const CHUNK_SIZE = 120;
-const MAX_PAGES = 5000;
-const MAX_CHILD_SITEMAPS = 6;
+const MAX_PAGES = 60000;
+const MAX_CHILD_SITEMAPS = 40; // sixt.de has about 34: read them all, so every template can be matched
 const input = $input.first().json;
 
 // ---- Keywords: one per line (or comma/semicolon/tab separated); for CSV exports the first column is used

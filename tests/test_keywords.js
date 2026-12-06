@@ -9,6 +9,10 @@ const { createRunner, fakeWeb } = require('./harness');
     'https://www.sixt.de/robots.txt': { status: 200, body: 'User-agent: *\nSitemap: https://www.sixt.de/sitemap_index.xml' },
     'https://www.sixt.de/sitemap_index.xml': { status: 200, body: '<sitemapindex><sitemap><loc>https://www.sixt.de/s1.xml</loc></sitemap><sitemap><loc>https://www.sixt.de/s2.xml.gz</loc></sitemap></sitemapindex>' },
     'https://www.sixt.de/s1.xml': { status: 200, body: urlset([
+      'https://www.sixt.de/cabrio-mieten/deutschland/muenchen/',
+      'https://www.sixt.de/ride/flughafentransfer/muenchen/',
+      'https://www.sixt.de/ride/hamburg/',
+      'https://www.sixt.de/help-center/articles/wie-miete-ich-einen-transporter-oder-kleinbus-bei-sixt/',
       'https://www.sixt.de/mietwagen/deutschland/muenchen/',
       'https://www.sixt.de/mietwagen/deutschland/muenchen/flughafen-muenchen/',
       'https://www.sixt.de/mietwagen/deutschland/berlin/',
@@ -20,12 +24,12 @@ const { createRunner, fakeWeb } = require('./harness');
 
   const sample = await run('keywords/sample_input.js', 'Example keywords', [{ json: {} }]);
   // Use a small custom list, in the formats people paste (CSV with volume, duplicates, header)
-  const input = [{ json: { ...sample[0].json, Keywords: 'keyword,volume\nMietwagen München,9900\nmietwagen  münchen,9900\nmietwagen münchen flughafen,4400\nmietwagen berlin,8100\ntransporter mieten,6600\nwas bedeutet acriss code,90\nmietwagen nizza flughafen,320\nsixt app,1300' } }];
+  const input = [{ json: { ...sample[0].json, Keywords: 'keyword,volume\nMietwagen München,9900\nmietwagen  münchen,9900\nmietwagen münchen flughafen,4400\nmietwagen berlin,8100\nmietwagen hamburg,6600\ntransporter mieten,6600\nwas bedeutet acriss code,90\nmietwagen nizza flughafen,320\nsixt app,1300' } }];
   const chunks = await run('keywords/prepare.js', 'Prepare keywords', input, { helpers: web });
   const first = chunks[0].json;
-  assert.deepStrictEqual(first.keywords, ['mietwagen münchen', 'mietwagen münchen flughafen', 'mietwagen berlin', 'transporter mieten',
+  assert.deepStrictEqual(first.keywords, ['mietwagen münchen', 'mietwagen münchen flughafen', 'mietwagen berlin', 'mietwagen hamburg', 'transporter mieten',
     'was bedeutet acriss code', 'mietwagen nizza flughafen', 'sixt app'], 'cleaned, deduped, volume column ignored');
-  assert.strictEqual(first.pages.length, 6, 'pages found via robots.txt → sitemap index → child (gz skipped)');
+  assert.strictEqual(first.pages.length, 10, 'pages found via robots.txt → sitemap index → child (gz skipped)');
   assert.match(first.pagesSource, /via robots.txt/);
 
   // Fake AI answer: one invented keyword, one keyword missing, one duplicate, a bad intent, wrapped in a code fence
@@ -33,6 +37,7 @@ const { createRunner, fakeWeb } = require('./harness');
     { name: 'Car rental Munich', intent: 'transactional', keywords: ['mietwagen münchen'] },
     { name: 'car rental munich airport', intent: 'transactional', keywords: ['mietwagen münchen flughafen', 'mietwagen münchen'] },
     { name: 'car rental berlin', intent: 'transactional', keywords: ['mietwagen berlin', 'mietwagen berlin günstig'] },
+    { name: 'car rental hamburg', intent: 'transactional', keywords: ['mietwagen hamburg'] },
     { name: 'van rental', intent: 'transactional', keywords: ['transporter mieten'] },
     { name: 'acriss codes explained', intent: 'Informational', keywords: ['was bedeutet acriss code'] },
     { name: 'car rental nice airport', intent: 'buy-now', keywords: ['mietwagen nizza flughafen'] },
@@ -52,18 +57,19 @@ const { createRunner, fakeWeb } = require('./harness');
   assert.strictEqual(m['van rental'].suggestedPage, 'https://www.sixt.de/transporter-mieten/');
   assert.strictEqual(m['acriss codes explained'].suggestedPage, 'https://www.sixt.de/mietwagenleitfaden/acriss-code/');
   assert.strictEqual(m['car rental nice airport'].gap, true, 'no Nice page → content gap');
+  assert.strictEqual(m['car rental hamburg'].suggestedPage, null, 'the Hamburg ride page is not a car-rental page');
 
   const rows = await run('keywords/rows.js', 'Rows for the table', [{ json: matched }]);
-  assert.strictEqual(rows.length, 7, 'one row per keyword');
+  assert.strictEqual(rows.length, 8, 'one row per keyword');
   assert.deepStrictEqual(Object.keys(rows[0].json).sort(), ['cluster', 'content_gap', 'intent', 'keyword', 'market', 'match_score', 'run_id', 'suggested_page']);
   const report = (await run('keywords/report.js', 'Write report', [{ json: matched }]))[0].json;
-  assert.strictEqual(report.contentGaps, 1);
+  assert.strictEqual(report.contentGaps, 2);
   console.log(report.report);
 
   // A failed AI chunk doesn't lose keywords
   const failed = (await run('keywords/merge_clusters.js', 'Check and merge clusters', [{ json: { error: { message: 'quota exceeded' } } }]))[0].json;
   assert.strictEqual(failed.clusters[0].name, 'unclustered');
-  assert.strictEqual(failed.clusters[0].keywords.length, 7);
+  assert.strictEqual(failed.clusters[0].keywords.length, 8);
 
   // The sample input itself parses
   const sampleChunks = await run('keywords/prepare.js', 'Prepare keywords', sample, { helpers: web });
