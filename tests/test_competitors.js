@@ -24,16 +24,18 @@ async function runWeek(bigQueryRows, history) {
     { advertiser: 'Europcar International', country: 'FR', format: 'VIDEO', active_ads: '12', new_ads: '1' },
     { advertiser: 'Hertz Autovermietung GmbH', country: 'DE', format: 'TEXT', active_ads: '40', new_ads: '3' },
     { advertiser: 'Sixty Something Ltd', country: 'DE', format: 'TEXT', active_ads: '5', new_ads: '0' },
+    { advertiser: 'UNIVERSAL RENT A CAR ESTABLISHMENT (europcar franchisee)', country: 'DE', format: 'TEXT', active_ads: '27', new_ads: '0' },
   ];
   const w1 = await runWeek(week1, []);
   // Query
   assert.match(w1.query.sql, /UNNEST\(region_stats\) AS r/);
   assert.match(w1.query.sql, /r\.region_code IN \('DE', 'FR', 'IT', 'ES', 'NL', 'AT'\)/);
-  assert.match(w1.query.sql, /r'\(\\bsixt\\b\)\|\(europcar\)/, 'brand regex passed to BigQuery as a raw string');
+  assert.match(w1.query.sql, /r'\(\\bsixt\\b\)\|\(\^europcar\)/, 'brand regex passed to BigQuery as a raw string');
+assert.match(w1.query.sql, /SAFE_CAST\(SUBSTR\(CAST\(r\.first_shown AS STRING\), 1, 10\) AS DATE\)/, 'text dates converted safely');
   // Grouping
   const sixtDE = w1.agg.brands.find(b => b.brand === 'SIXT' && b.country === 'DE');
   assert.deepStrictEqual([sixtDE.activeAds, sixtDE.newAds, sixtDE.textAds, sixtDE.imageAds], [150, 10, 120, 30], 'two legal names added up');
-  assert.deepStrictEqual(w1.agg.unmatchedAdvertisers, ['Sixty Something Ltd'], "'sixt' does not match 'sixty'");
+  assert.deepStrictEqual(w1.agg.unmatchedAdvertisers, ['Sixty Something Ltd', 'UNIVERSAL RENT A CAR ESTABLISHMENT (europcar franchisee)'], "'sixt' does not match 'sixty'; Europcar only when the name starts with it");
   assert.ok(w1.summary.report.includes('First run'));
   assert.deepStrictEqual(Object.keys(w1.rows[0]).sort(), ['active_ads', 'brand', 'country', 'image_ads', 'new_ads', 'period_days', 'run_id', 'text_ads', 'video_ads']);
   console.log(w1.summary.report);

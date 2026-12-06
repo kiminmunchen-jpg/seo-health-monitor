@@ -9,9 +9,11 @@ const COL = {
   format: 'ad_format_type',
   regions: 'region_stats',      // one entry per country the ad ran in
   region: 'region_code',
-  firstShown: 'first_shown',
+  firstShown: 'first_shown',  // stored as text, e.g. "2026-11-30": converted with SAFE_CAST below
   lastShown: 'last_shown',
 };
+// Text → date, safely: takes the first 10 characters (YYYY-MM-DD); unreadable values become NULL instead of failing
+const asDate = column => `SAFE_CAST(SUBSTR(CAST(r.${column} AS STRING), 1, 10) AS DATE)`;
 
 const pattern = settings.brands.map(b => `(${b.pattern})`).join('|');
 if (!/^[a-z0-9 ()|\-.\\^$]+$/i.test(pattern) || pattern.includes("'")) throw new Error('Brand patterns may only use letters, digits, spaces and ( ) | - . \\ ^ $');
@@ -24,12 +26,12 @@ SELECT
   r.${COL.region} AS country,
   ${COL.format} AS format,
   COUNT(DISTINCT ${COL.creative}) AS active_ads,
-  COUNT(DISTINCT IF(CAST(r.${COL.firstShown} AS DATE) >= DATE_SUB(CURRENT_DATE(), INTERVAL ${days} DAY), ${COL.creative}, NULL)) AS new_ads
+  COUNT(DISTINCT IF(${asDate(COL.firstShown)} >= DATE_SUB(CURRENT_DATE(), INTERVAL ${days} DAY), ${COL.creative}, NULL)) AS new_ads
 FROM \`bigquery-public-data.google_ads_transparency_center.creative_stats\`,
   UNNEST(${COL.regions}) AS r
 WHERE REGEXP_CONTAINS(LOWER(${COL.advertiser}), r'${pattern}')
   AND r.${COL.region} IN (${countries})
-  AND CAST(r.${COL.lastShown} AS DATE) >= DATE_SUB(CURRENT_DATE(), INTERVAL ${days} DAY)
+  AND ${asDate(COL.lastShown)} >= DATE_SUB(CURRENT_DATE(), INTERVAL ${days} DAY)
 GROUP BY 1, 2, 3
 `.trim();
 

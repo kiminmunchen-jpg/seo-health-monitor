@@ -4,7 +4,7 @@ const settings = {
   projectId: '__PROJECT_ID__',
   brands: [
     { brand: 'SIXT', pattern: '\\bsixt\\b' },
-    { brand: 'Europcar', pattern: 'europcar' },
+    { brand: 'Europcar', pattern: '^europcar' },
     { brand: 'Hertz', pattern: '\\bhertz\\b' },
     { brand: 'Avis Budget', pattern: '\\bavis\\b|budget rent' },
     { brand: 'Enterprise', pattern: 'enterprise (rent|holdings|mobility)|enterprise-rent' },
