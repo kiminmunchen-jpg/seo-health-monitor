@@ -80,10 +80,11 @@ const settings = { sitemapUrl: '', robotsUrl: 'https://example.de/robots.txt', k
 // It also uses the common mistake "en-UK".
 const keyResponses = {
   [DE]: http(200, page(canon(DE) + alt('de-DE', DE) + alt('en-GB', UK) + alt('fr-FR', FR) + alt('it-IT', IT) +
-    alt('es-ES', ES) + alt('en-UK', UK))),
+    alt('es-ES', ES) + alt('en-UK', UK) + alt('bg-BG', 'https://example.bg/'))),
   [UK]: http(200, page(canon(UK) + alt('de-DE', DE) + alt('en-GB', UK))),
   [FR]: http(200, page(canon(FR) + alt('fr-FR', FR))),
   [IT]: http(404, 'Not found'),
+  'https://example.bg/': http(301, '', { Location: 'https://example.com/?market=169' }),
   [ES]: http(200, page(canon('https://example.com/es/') + alt('de-DE', DE) + alt('es-ES', ES))),
 };
 
@@ -104,6 +105,7 @@ assert.ok(msgs.some(m => m.includes('hreflang fr-FR') && m.includes('no return t
 assert.ok(msgs.some(m => m.includes('hreflang it-IT') && m.includes('returns 404')), 'broken alternate flagged');
 assert.ok(msgs.some(m => m.includes('hreflang es-ES') && m.includes('canonical to another URL')), 'canonical conflict flagged');
 assert.ok(!msgs.some(m => m.includes('hreflang en-GB →')), 'healthy alternate not flagged');
+assert.ok(msgs.some(m => m.includes('hreflang bg-BG') && m.includes('returns 301 → https://example.com/?market=169')), 'redirect target shown');
 assert.ok(run1.summary.report.includes('First run'));
 assert.strictEqual(run1.summary.notify, false, 'first run does not alert');
 assert.deepStrictEqual(Object.keys(run1.rows[0]).sort(), ['canonical', 'checked_at', 'h1', 'hreflang_count', 'issue_count',
