@@ -51,7 +51,8 @@ function buildDashboardData(inp) {
       if (!m) continue;
       sev[m[1].toLowerCase()]++;
       if (m[1].toLowerCase() !== 'info') {
-        const key = m[2].replace(/https?:\/\/\S+/g, '…').slice(0, 80);
+        // Short form: first clause only, URLs as their domain ("hreflang bg-BG → sixt.bg returns 301")
+        const key = m[2].split(/;\s*/)[0].replace(/https?:\/\/(?:www\.)?([^\/\s]+)\S*/g, '$1').slice(0, 70);
         messages[key] = (messages[key] || 0) + 1;
       }
     }
@@ -173,9 +174,6 @@ function buildDashboardData(inp) {
   if (ours && leader) {
     const rank = sov.brands.indexOf(ours) + 1;
     title = leader.brand === us ? `${us} leads organic share of voice` : `${leader.brand} leads organic share of voice, ${us} is #${rank}`;
-    if (rankings && rankings.keywords && rankings.keywords - rankings.top10 >= rankings.keywords / 2) {
-      title += `, but misses the top 10 on ${rankings.keywords - rankings.top10} of ${rankings.keywords} keywords`;
-    }
     lines.push(`${us} holds ${ours.share}% of estimated top-10 clicks` +
       (leader.brand === us && second && second.share > 0 ? `, ${round1(ours.share / second.share)}× ${second.brand} (${second.share}%).` : '.'));
   }
