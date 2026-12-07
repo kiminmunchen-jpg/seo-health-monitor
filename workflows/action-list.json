@@ -303,21 +303,34 @@
       ]
     },
     {
+      "name": "Review input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Review input — what the reviewer sees: the facts, the actions, and the pages the agent fetched with its tool.\n// Without the fetched pages the reviewer can't verify findings the agent made there (on 7 Dec it dropped a correct\n// \"add the existing young-driver page to the sitemap\" action because that URL was only in a fetched page).\nconst PAGE_CHARS = 2500;\nconst facts = $('Facts').first().json.prompt;\nconst out = $input.first().json;\nconst pages = (out.intermediateSteps || []).map((s, i) => {\n  const input = s.action?.toolInput ?? s.action?.tool_input ?? {};\n  const url = typeof input === 'string' ? input : input.url || JSON.stringify(input);\n  const text = typeof s.observation === 'string' ? s.observation : JSON.stringify(s.observation ?? '');\n  return `PAGE ${i + 1}: ${url}\\n${text.replace(/\\s+/g, ' ').slice(0, PAGE_CHARS)}`;\n});\nconst prompt = `FACTS:\\n${facts}\\n\\nPAGES THE ANALYST FETCHED:\\n${pages.join('\\n\\n') || 'none'}\\n\\nACTIONS:\\n${out.output || 'none'}`;\nreturn [{ json: { ...out, reviewPrompt: prompt } }];\n"
+      },
+      "id": "n16",
+      "position": [
+        2240,
+        200
+      ]
+    },
+    {
       "name": "Second-opinion reviewer",
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "onError": "continueRegularOutput",
       "parameters": {
         "promptType": "define",
-        "text": "={{ 'FACTS:\\n' + $('Facts').first().json.prompt + '\\n\\nACTIONS:\\n' + ($json.output || 'none') }}",
+        "text": "={{ $json.reviewPrompt }}",
         "options": {
-          "systemMessage": "You are a senior SEO lead reviewing an action list that a junior analyst (another AI) wrote for a large car-rental website. You did not write it, and your job is to be critical.\n\nYou get the FACTS the analyst used and the ACTIONS, numbered from 1. For every action decide:\n- \"keep\": concrete, supported by the facts, worth doing this week.\n- \"downgrade\": fine but over-prioritised, or useful only as a check rather than a fix.\n- \"drop\": not supported by the facts, vague (\"improve visibility\"), outdated or generic advice, a duplicate of another action, or likely wrong for a big brand (for example a \"content gap\" for the brand's own name).\n\nYou can only keep, downgrade or drop. Never add actions, rewrite them or add numbers.\nGive every decision a short reason (at most 20 words) that a person can check.\n\nAnswer with JSON only:\n{\"reviews\":[{\"action\":1,\"verdict\":\"keep\",\"reason\":\"...\"}]}\n",
+          "systemMessage": "You are a senior SEO lead reviewing an action list that a junior analyst (another AI) wrote for a large car-rental website. You did not write it, and your job is to be critical.\n\nYou get the FACTS the analyst used, the PAGES THE ANALYST FETCHED from the brand's website with a read-only tool, and the ACTIONS, numbered from 1. Something found in a fetched page (a URL, a title, a link) counts as evidence just like the facts. For every action decide:\n- \"keep\": concrete, supported by the facts, worth doing this week.\n- \"downgrade\": fine but over-prioritised, or useful only as a check rather than a fix.\n- \"drop\": not supported by the facts, vague (\"improve visibility\"), outdated or generic advice, a duplicate of another action, or likely wrong for a big brand (for example a \"content gap\" for the brand's own name).\n\nYou can only keep, downgrade or drop. Never add actions, rewrite them or add numbers.\nGive every decision a short reason (at most 20 words) that a person can check.\n\nAnswer with JSON only:\n{\"reviews\":[{\"action\":1,\"verdict\":\"keep\",\"reason\":\"...\"}]}\n",
           "maxIterations": 1
         }
       },
-      "id": "n16",
+      "id": "n17",
       "position": [
-        2240,
+        2460,
         200
       ]
     },
@@ -330,9 +343,9 @@
           "temperature": 0.1
         }
       },
-      "id": "n17",
+      "id": "n18",
       "position": [
-        2240,
+        2460,
         420
       ]
     },
@@ -343,9 +356,9 @@
       "parameters": {
         "jsCode": "// Apply review — a second model (a different Gemini model) judged every action as keep, downgrade or drop.\n// It can only remove or lower actions, never add or rewrite them. If the review is missing or can't be read,\n// the list goes on unchanged; the code checks after this node still apply either way.\nconst agentOut = $('SEO agent').first().json;\nconst reviewText = String($input.first().json.output ?? '');\nconst parse = text => { try { const t = String(text).replace(/^```(?:json)?\\s*|\\s*```$/g, '').trim(); return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch (e) { return null; } };\nconst actions = parse(agentOut.output)?.actions;\nconst reviews = parse(reviewText)?.reviews;\nif (!Array.isArray(actions) || !Array.isArray(reviews)) {\n  return [{ json: { ...agentOut, review: { applied: false, why: 'no readable review: list unchanged' } } }];\n}\nconst LOWER = { high: 'medium', medium: 'low', low: 'low' };\nconst verdictOf = i => reviews.find(r => Number(r.action) === i + 1) || { verdict: 'keep', reason: 'not reviewed' };\nconst kept = [], dropped = [], downgraded = [];\nactions.forEach((a, i) => {\n  const r = verdictOf(i);\n  const verdict = String(r.verdict || 'keep').toLowerCase();\n  if (verdict === 'drop') { dropped.push({ title: a.title, reason: r.reason }); return; }\n  if (verdict === 'downgrade') { downgraded.push({ title: a.title, reason: r.reason }); a = { ...a, priority: LOWER[String(a.priority).toLowerCase()] || a.priority }; }\n  kept.push(a);\n});\nreturn [{ json: { ...agentOut, output: JSON.stringify({ actions: kept }), review: { applied: true, dropped, downgraded } } }];\n"
       },
-      "id": "n18",
+      "id": "n19",
       "position": [
-        2460,
+        2680,
         200
       ]
     },
@@ -356,9 +369,9 @@
       "parameters": {
         "jsCode": "// Check actions — the agent's list is checked against the facts before it reaches the dashboard.\n// An action is removed when it uses a number that is in neither the facts nor a page the agent fetched,\n// mentions a URL outside the brand's domains and the facts, or misses a required field.\n// Fields are normalised; anything worded as a likely cause is marked as a guess. Nothing valid = nothing saved,\n// so the dashboard keeps last week's list.\nconst MAX_ACTIONS = 8;\nconst PRIORITIES = ['high', 'medium', 'low'];\nconst OWNERS = ['SEO', 'Dev', 'Content', 'SEO + Dev', 'SEO + Content'];\nconst AREAS = ['Rankings', 'Site health', 'Markets', 'Keywords', 'Competitor ads'];\nconst { facts } = $('Facts').first().json;\nconst out = $input.first().json;\nconst fetched = (out.intermediateSteps || []).length > 0;  // did the agent look at any page?\nconst OUTDATED = /\\b(keyword density|meta keywords?|keyword stuffing)\\b/i;\nconst BACKLINKS = /\\bback-?links?\\b|\\blink building\\b/i;\nconst CREATE_PAGE = /\\b(create|build|launch|draft)\\b[^.]{0,40}\\b(new |dedicated |commercial )?(landing )?pages?\\b/i;\nconst SPECULATIVE = /\\b(structured data|schema markup|schema\\.org|content length|word count)\\b/i;\nconst MAX_HIGH = 2;\n\n// Numbers the agent may use: everything in the facts and in the pages it fetched\nconst allowed = new Set();\nconst addNumbers = text => { for (const m of String(text).match(/\\d[\\d,.]*/g) || []) { const n = Number(m.replace(/,(?=\\d{3})/g, '').replace(/\\.$/, '')); if (!isNaN(n)) allowed.add(n); } };\nconst walk = v => { if (v === null || v === undefined) return; if (typeof v === 'number') allowed.add(v); else if (typeof v === 'string') addNumbers(v);\n  else if (typeof v === 'object') for (const [k, x] of Object.entries(v)) { addNumbers(k); walk(x); } };\nwalk(facts);\nfor (let n = 0; n <= 10; n++) allowed.add(n); // positions and counts like \"top 3\", \"#1\" are always fine\nconst factText = JSON.stringify(facts).toLowerCase();\nfor (const step of out.intermediateSteps || []) addNumbers(JSON.stringify(step.observation ?? '').slice(0, 200000));\n\nlet parsed = null;\ntry {\n  const text = String(out.output ?? out.text ?? '').replace(/^```(?:json)?\\s*|\\s*```$/g, '').trim();\n  parsed = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));\n} catch (e) { parsed = null; }\nconst actions = Array.isArray(parsed?.actions) ? parsed.actions : [];\n\nconst close = (n, approx) => allowed.has(n) || [...allowed].some(f => f > 0 && Math.abs(f - n) / f <= (approx ? 0.05 : 0.0005));\nconst ownDomain = url => /^https?:\\/\\/(www\\.)?([a-z-]+\\.)*sixt\\.[a-z.]+(\\/|$)/i.test(url);\nconst kept = [];\nconst removed = [];\nfor (const a of actions) {\n  const priority = String(a.priority || '').toLowerCase();\n  const title = String(a.title || '').trim().slice(0, 120);\n  const evidence = String(a.evidence || '').trim();\n  const next = String(a.next_step || '').trim();\n  const text = `${title} ${evidence} ${next}`;\n  let why = '';\n  if (!PRIORITIES.includes(priority) || !title || !evidence) why = 'missing priority, title or evidence';\n  else {\n    const approx = /\\b(about|around|over|more than|nearly|almost|roughly|at least|~)\\b/i.test(text);\n    const nums = (text.match(/\\d[\\d,.]*/g) || []).map(m => Number(m.replace(/,(?=\\d{3})/g, '').replace(/\\.$/, ''))).filter(n => !isNaN(n));\n    const unknown = nums.filter(n => !close(n, approx));\n    const urls = (text.match(/https?:\\/\\/[^\\s\"')]+/g) || []).filter(u => !ownDomain(u) && !factText.includes(u.toLowerCase()));\n    if (unknown.length) why = `numbers not in the data: ${unknown.join(', ')}`;\n    else if (urls.length) why = `URL outside the brand's domains: ${urls[0]}`;\n    else if (OUTDATED.test(text)) why = 'outdated tactic (keyword density, meta keywords)';\n    else if (BACKLINKS.test(title) || BACKLINKS.test(next)) why = 'backlink work without any link data';\n    else if (CREATE_PAGE.test(`${title} ${next}`) && !fetched) why = 'creates a page without checking for an existing one first';\n  }\n  if (why) { removed.push({ title, why }); continue; }\n  const guessWords = /\\b(likely|probably|may|might|could|possibly|suggests?)\\b/i.test(`${evidence} ${next}`) || SPECULATIVE.test(`${title} ${next}`);\n  kept.push({\n    priority, title,\n    owner: OWNERS.find(o => o.toLowerCase() === String(a.owner || '').toLowerCase()) || 'SEO',\n    area: AREAS.find(x => x.toLowerCase() === String(a.area || '').toLowerCase()) || '',\n    evidence, next_step: next, is_guess: a.guess === true || guessWords,\n  });\n}\n// At most two high priorities: the rest become medium, in the agent's own order\nlet highs = 0;\nfor (const a of kept) if (a.priority === 'high' && ++highs > MAX_HIGH) a.priority = 'medium';\nkept.sort((x, y) => PRIORITIES.indexOf(x.priority) - PRIORITIES.indexOf(y.priority));\nconst runId = new Date().toISOString();\nconst final = kept.slice(0, MAX_ACTIONS);\n// Everything that happened is visible in this node's output: what was kept, and what was removed and why\n// (by the reviewer in \"Apply review\" and by the rules here). \"Rows to save\" keeps only the table columns.\nconst review = out.review || { applied: false };\nconst summary = { kept: final.length, removed_by_rules: removed, removed_by_reviewer: review.dropped || [],\n  downgraded_by_reviewer: review.downgraded || [], reviewer_ran: !!review.applied };\nif (!final.length) return [{ json: { run_id: null, ...summary } }]; // nothing valid: nothing is saved, last week's list stays\nreturn final.map((a, i) => ({ json: { run_id: runId, rank: i + 1, ...a, ...(i === 0 ? { check: summary } : {}) }, pairedItem: { item: 0 } }));\n"
       },
-      "id": "n19",
+      "id": "n20",
       "position": [
-        2680,
+        2900,
         200
       ]
     },
@@ -369,9 +382,9 @@
       "parameters": {
         "jsCode": "// Rows to save — only the columns of the action_items table (the check's notes stay visible in \"Check actions\").\nconst COLUMNS = ['run_id', 'rank', 'priority', 'title', 'owner', 'area', 'evidence', 'next_step', 'is_guess'];\nreturn $input.all().filter(i => i.json.run_id).map(i => ({ json: Object.fromEntries(COLUMNS.map(c => [c, i.json[c]])) }));\n"
       },
-      "id": "n20",
+      "id": "n21",
       "position": [
-        2900,
+        3120,
         200
       ]
     },
@@ -394,9 +407,9 @@
         },
         "options": {}
       },
-      "id": "n21",
+      "id": "n22",
       "position": [
-        3120,
+        3340,
         200
       ]
     }
@@ -524,6 +537,17 @@
       ]
     },
     "SEO agent": {
+      "main": [
+        [
+          {
+            "node": "Review input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review input": {
       "main": [
         [
           {

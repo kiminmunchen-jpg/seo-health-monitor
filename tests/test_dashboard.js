@@ -124,6 +124,11 @@ const tables = {
   const withFetch = (await run('actions/check_actions.js', 'Check actions', [{ json: { ...real, intermediateSteps: [{ observation: '<title>Kontakt</title>' }] } }])).map(r => r.json);
   assert.ok(withFetch.some(a => a.title.startsWith('Create a dedicated')), 'after looking at a page, a new-page action is allowed');
   assert.ok(!facts.facts.keywords.content_gaps.includes('sixt kundenservice'), 'brand searches are never content gaps');
+  // The reviewer sees the pages the agent fetched
+  const rin = (await run('actions/review_input.js', 'Review input', [{ json: { output: '{"actions":[]}', intermediateSteps: [
+    { action: { tool: 'Fetch page (read-only)', toolInput: { url: 'https://www.sixt.de/mietwagenleitfaden/' } }, observation: 'Mietwagen ab 18 <a href="/mietservice/mietwagen-ab-18-jahren/">' }] } }]))[0].json;
+  assert.ok(rin.reviewPrompt.includes('PAGE 1: https://www.sixt.de/mietwagenleitfaden/\nMietwagen ab 18 <a href="/mietservice/mietwagen-ab-18-jahren/">'));
+  assert.ok(rin.reviewPrompt.startsWith('FACTS:') && rin.reviewPrompt.endsWith('ACTIONS:\n{"actions":[]}'));
   // Second opinion: the reviewer can only keep, downgrade or drop
   outputs['SEO agent'] = [{ json: real }];
   const reviewed = (await run('actions/apply_review.js', 'Apply review', [{ json: { output: JSON.stringify({ reviews: [
