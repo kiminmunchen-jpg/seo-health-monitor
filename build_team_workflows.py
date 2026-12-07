@@ -97,6 +97,8 @@ class Flow:
             "url": "={{ $fromAI('url', 'The full URL to fetch, on a sixt domain, e.g. https://www.sixt.de/mietwagen/', 'string') }}",
             "sendHeaders": True,
             "headerParameters": {"parameters": [{"name": "User-Agent", "value": "SEO-Health-Monitor/0.5 (+https://github.com/kiminmunchen-jpg/seo-health-monitor)"}]},
+            "optimizeResponse": True, "responseType": "html", "cssSelector": "body", "onlyContent": True,
+            "truncateResponse": True, "maxLength": 8000,  # page text only, shortened: keeps the agent's token use low
             "options": {"timeout": 10000}}}, x, y)
 
     def form_end(self, name, title, message, x, y):
@@ -399,7 +401,9 @@ def action_list(local):
            "action against the facts before saving it to *action_items*. Actions with numbers or URLs that aren't in the "
            "data are removed; if nothing passes, last week's list stays.\n\n"
            "**After import:** choose the data tables in the *Load …* nodes and *action_items* in *Save actions*. Activate it "
-           "for the Monday run and the dashboard button.", 0, -380, 1300, 260)
+           "for the Monday run and the dashboard button.\n\n"
+           "**Second opinion:** in *Reviewer model* choose a different Gemini model than the agent's (e.g. Gemini 4 Hydrogen). "
+           "It can only keep, downgrade or drop actions; its reasons are in *Apply review*.", 0, -380, 1300, 300)
     manual = f.manual(0, 0, "Run now")
     weekly = f.schedule("Every Monday at 08:00", {"field": "weeks", "triggerAtDay": [1], "triggerAtHour": 8, "triggerAtMinute": 0}, 0, 200)
     hook = f.webhook("Run from dashboard", "run-actions", 0, 400)
@@ -408,13 +412,19 @@ def action_list(local):
     agent = f.agent("SEO agent", "={{ $json.prompt }}", "actions/ai_instructions.md", 1980, 200, max_iterations=6, steps=True)
     model = f.gemini("Google Gemini Chat Model", 1940, 420)
     tool = f.fetch_tool("Fetch page (read-only)", 2100, 420)
-    check = f.code("Check actions", "actions/check_actions.js", 2240, 200)
-    save = f.table("Save actions", "insert", 2460, 200)
+    reviewer = f.agent("Second-opinion reviewer",
+                       "={{ 'FACTS:\\n' + $('Facts').first().json.prompt + '\\n\\nACTIONS:\\n' + ($json.output || 'none') }}",
+                       "actions/review_instructions.md", 2240, 200, max_iterations=1)
+    review_model = f.gemini("Reviewer model (choose a different Gemini model)", 2240, 420)
+    apply = f.code("Apply review", "actions/apply_review.js", 2460, 200)
+    check = f.code("Check actions", "actions/check_actions.js", 2680, 200)
+    save = f.table("Save actions", "insert", 2900, 200)
     f.link(manual, loads[0])
     f.link(hook, loads[0])
-    f.chain(weekly, *loads, facts, agent, check, save)
+    f.chain(weekly, *loads, facts, agent, reviewer, apply, check, save)
     f.link(model, agent, 0, "ai_languageModel")
     f.link(tool, agent, 0, "ai_tool")
+    f.link(review_model, reviewer, 0, "ai_languageModel")
     return f
 
 

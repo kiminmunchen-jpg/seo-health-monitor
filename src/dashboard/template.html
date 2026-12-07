@@ -176,7 +176,7 @@ $('kpis').innerHTML = D.kpis.map(k => `<div class="kpi glass"><div class="small"
 // Action list
 if (D.actions && D.actions.items.length) {
   $('act-n').textContent = D.actions.items.length; $('act-n').hidden = false;
-  $('act-when').textContent = `Written by the SEO agent · fact-checked`;
+  $('act-when').textContent = `Written by the SEO agent · reviewed by a second model · fact-checked`;
   $('acts').innerHTML = D.actions.items.map(a => `<div class="act"><span class="pri ${esc(a.priority)}">${esc(String(a.priority).replace(/^./, c => c.toUpperCase()))}</span><div><b>${esc(a.title)}</b><div class="ev">${esc(a.evidence)}${a.guess ? ' <i>(guess)</i>' : ''}</div>${a.next ? `<div class="ev"><span style="color:var(--ink);font-weight:600">Next:</span> ${esc(a.next)}</div>` : ''}<span class="tag">${esc(a.owner)}</span>${a.area ? `<span class="tag">${esc(a.area)}</span>` : ''}</div></div>`).join('');
 } else none('acts', 'No action list yet. Press "Update action list" to let the agent write one.');
 

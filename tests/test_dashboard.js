@@ -121,6 +121,19 @@ const tables = {
   const withFetch = (await run('actions/check_actions.js', 'Check actions', [{ json: { ...real, intermediateSteps: [{ observation: '<title>Kontakt</title>' }] } }])).map(r => r.json);
   assert.ok(withFetch.some(a => a.title.startsWith('Create a dedicated')), 'after looking at a page, a new-page action is allowed');
   assert.ok(!facts.facts.keywords.content_gaps.includes('sixt kundenservice'), 'brand searches are never content gaps');
+  // Second opinion: the reviewer can only keep, downgrade or drop
+  outputs['SEO agent'] = [{ json: real }];
+  const reviewed = (await run('actions/apply_review.js', 'Apply review', [{ json: { output: JSON.stringify({ reviews: [
+    { action: 1, verdict: 'keep', reason: 'Concrete' }, { action: 2, verdict: 'drop', reason: 'Generic' },
+    { action: 5, verdict: 'downgrade', reason: 'Speculative' }, { action: 6, verdict: 'add', reason: 'ignored' } ] }) } }]))[0].json;
+  const after = JSON.parse(reviewed.output).actions;
+  assert.deepStrictEqual(after.map(a => [a.title.slice(0, 12), a.priority]), [['Fix bg-BG hr', 'high'], ['Create a ded', 'high'], ['Improve visi', 'medium'],
+    ['Win AI Overv', 'medium'], ['Check city r', 'high']], 'dropped one, lowered one, unknown verdicts keep');
+  assert.deepStrictEqual(reviewed.review.dropped, [{ title: 'Improve rankings for Berlin keywords', reason: 'Generic' }]);
+  assert.deepStrictEqual(reviewed.intermediateSteps, [], 'the agent\'s page fetches are passed on to the check');
+  const noReview = (await run('actions/apply_review.js', 'Apply review', [{ json: { error: 'quota' } }]))[0].json;
+  assert.strictEqual(noReview.output, real.output, 'no review: list unchanged');
+  assert.strictEqual(noReview.review.applied, false);
   const nothing = await run('actions/check_actions.js', 'Check actions', [{ json: { output: 'sorry' } }]);
   assert.deepStrictEqual(nothing, [], 'nothing valid: last list stays');
 
