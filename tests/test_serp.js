@@ -18,13 +18,20 @@ const sheet = [
   { Keyword: '', Market: 'Germany (German)' },
 ];
 
-async function runWeek(answers, history) {
+// secondAnswers: { keyword: answer } for the confirmation fetch; by default the same answer as the first fetch
+async function runWeek(answers, history, secondAnswers = {}) {
   const { run, outputs } = createRunner();
   await run('serp/settings.js', 'Settings', [{ json: {} }]);
   const picked = await run('serp/pick_keywords.js', 'Pick keywords', sheet.map(json => ({ json })));
   await run('serp/read_results.js', 'Read results', answers.map(json => ({ json })));
   outputs['Load history'] = history.length ? history.map(json => ({ json })) : [{ json: {} }];
-  const cmp = await run('serp/compare.js', 'Compare with last run', [{ json: {} }]);
+  const first = await run('serp/compare.js', 'Compare with last run', [{ json: {} }]);
+  if (first[0].json.changes.length) {
+    const requests = await run('serp/confirm_requests.js', 'Confirm requests', first);
+    outputs['Confirm with second fetch'] = requests.map(r => ({ json: secondAnswers[r.json.keyword] ??
+      answers[picked.findIndex(p => p.json.keyword === r.json.keyword)] }));
+  }
+  const cmp = await run('serp/apply_confirmations.js', 'Apply confirmations', first);
   const rows = (await run('serp/prepare_rows.js', 'Prepare rows', cmp)).map(r => r.json);
   const sheetRows = (await run('serp/rows_for_sheet.js', 'Rows for the sheet', cmp)).map(r => r.json);
   const summary = (await run('serp/summary.js', 'Summary', cmp))[0].json;
@@ -44,7 +51,10 @@ async function runWeek(answers, history) {
   ];
   const w1 = await runWeek(week1, []);
   assert.deepStrictEqual(w1.picked.map(p => p.keyword), ['Mietwagen München', 'transporter mieten', 'mietwagen mallorca'], 'one market, no duplicates, no empty rows');
-  assert.deepStrictEqual(w1.picked[0].body, [{ keyword: 'mietwagen münchen', location_name: 'Germany', language_name: 'German', device: 'desktop', depth: 10, resolve_goto_urls: false }]);
+  assert.deepStrictEqual(w1.picked[0].body, [{ keyword: 'mietwagen münchen', location_coordinate: '48.1374,11.5755,200', language_name: 'German',
+    se_domain: 'google.de', device: 'desktop', depth: 10, resolve_goto_urls: false }], 'city keyword searched from Munich');
+  assert.deepStrictEqual(w1.picked[1].body[0].location_name, 'Germany', 'no city: whole country');
+  assert.strictEqual(w1.picked[0].location, 'München');
 
   const [munich, van] = w1.cmp.results;
   assert.strictEqual(munich.ourPosition, 1, 'best of sixt.de #1 and sixt.com #4');
@@ -60,7 +70,8 @@ async function runWeek(answers, history) {
   assert.strictEqual(w1.cmp.cost, 0.006);
 
   assert.deepStrictEqual(Object.keys(w1.rows[0]), ['run_id', 'keyword', 'cluster', 'sixt_position', 'sixt_url', 'best_competitor',
-    'competitor_position', 'top3', 'ads_by', 'ai_overview', 'sixt_in_ai_overview', 'ranking_page_matches']);
+    'competitor_position', 'top3', 'ads_by', 'ai_overview', 'sixt_in_ai_overview', 'ranking_page_matches',
+    'sixt_in_carousel', 'sixt_in_map_pack', 'location']);
   assert.strictEqual(w1.sheetRows[0].Keyword, 'Mietwagen München', 'sheet spelling kept, to update the right row');
   assert.strictEqual(w1.sheetRows[0]['AI Overview'], 'yes, SIXT cited');
   assert.strictEqual(w1.sheetRows[1]['Best competitor'], 'Europcar #1');
@@ -153,6 +164,32 @@ async function runWeek(answers, history) {
     const brandPage = { status_code: 20000, tasks: [{ status_code: 20000, cost: 0.002, result: [{ items: [1, 2, 3, 4, 5].map(i => org(i, 'www.sixt.de')) }] }] };
     const w7 = await runWeek([brandPage], []);
     assert.strictEqual(w7.cmp.results[0].suspicious, '', 'SIXT 5 times for a SIXT search is normal');
+  }
+  // Second fetch disagrees: the move is not reported (7 Dec: SIXT #1 → gone → back for "mietwagen hamburg")
+  {
+    const back = page(20000, [aiOverview(['www.sixt.de']), org(1, 'www.sixt.de', 'https://www.sixt.de/mietwagen/deutschland/muenchen/'), org(2, 'www.europcar.de')]);
+    const w8 = await runWeek(week2, history, { 'Mietwagen München': back });
+    assert.deepStrictEqual(w8.cmp.changes, [], 'not confirmed: nothing reported for Munich');
+    assert.deepStrictEqual(w8.cmp.unstable, [{ keyword: 'Mietwagen München', first: 5, second: 1 }]);
+    assert.strictEqual(w8.rows[0].sixt_position, 1, 'the second fetch is kept');
+    assert.ok(w8.summary.message.includes('1 move was not confirmed by a second fetch'));
+    assert.strictEqual(w8.cmp.cost, 0.008, 'the second fetch is counted');
+  }
+  // City searches: SIXT missing from the organic list but in Google's comparison carousel and map pack
+  {
+    const city = page(20000, [
+      { type: 'compare_sites', rank_group: 1, items: [{ type: 'compare_sites_element', domain: 'www.check24.de' }, { type: 'compare_sites_element', url: 'https://www.sixt.de/m', domain: '' }] },
+      { type: 'local_pack', rank_group: 1, title: 'SIXT Autovermietung München Hauptbahnhof', domain: '' },
+      { type: 'local_pack', rank_group: 2, title: 'Europcar München', domain: 'www.europcar.de' },
+      { type: 'local_pack', rank_group: 3, title: 'Sixtus Apotheke', domain: '' },
+      org(1, 'www.yelp.com'), org(2, 'www.gelbeseiten.de')]);
+    const w9 = await runWeek([city], []);
+    const r = w9.cmp.results[0];
+    assert.deepStrictEqual([r.ourPosition, r.carousel, r.mapPack], [0, ['Check24', 'SIXT'], ['SIXT', 'Europcar']], '"Sixtus" is not SIXT');
+    assert.strictEqual(w9.rows[0].sixt_in_carousel, true);
+    assert.strictEqual(w9.sheetRows[0]['In map pack'], 'SIXT, Europcar');
+    assert.strictEqual(w9.sheetRows[0]['Searched from'], 'München');
+    assert.ok(w9.summary.message.includes("but shown in Google's carousel or map pack for <b>1</b> of them"));
   }
   console.log(w2.summary.message);
   console.log('\n' + w2.summary.report);

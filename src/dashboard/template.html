@@ -203,14 +203,14 @@ if (D.sov && D.sov.brands.length) {
 // Keyword table
 $('th-us').textContent = us;
 const rows = D.rankings ? D.rankings.rows : [];
-const posCell = p => p > 0 ? `<span class="pos ${p <= 3 ? 'top' : ''}">#${p}</span>` : p === 0 ? '<span class="pos no">not in top 10</span>' : '<span class="small">not counted</span>';
+const posCell = (p, blocks = []) => p > 0 ? `<span class="pos ${p <= 3 ? 'top' : ''}">#${p}</span>` : p === 0 ? (blocks.length ? `<span class="pos" style="color:var(--warn)">in ${esc(blocks.join(' + '))}</span>` : '<span class="pos no">not in top 10</span>') : '<span class="small">not counted</span>';
 const aiCell = a => a === 2 ? 'cited' : a === 1 ? '<span style="color:var(--warn)">not cited</span>' : '–';
 const render = f => { const list = rows.filter(r => f === 'all' || (f === 'miss' && r.position === 0) || (f === 'ai' && r.ai === 1));
-  $('kw').innerHTML = list.length ? list.map(r => `<tr><td data-l="Keyword">${esc(r.keyword)}</td><td data-l="Intent">${esc(r.intent)}</td><td class="r" data-l="${esc(us)}">${posCell(r.position)}</td><td data-l="Best competitor">${esc(r.rival) || '<span class="small">–</span>'}</td><td data-l="AI Overview">${aiCell(r.ai)}</td></tr>`).join('') : '<tr><td colspan="5" class="empty">Nothing here.</td></tr>'; };
+  $('kw').innerHTML = list.length ? list.map(r => `<tr><td data-l="Keyword">${esc(r.keyword)}${r.from && r.from !== 'Germany' ? ` <span class="small">from ${esc(r.from)}</span>` : ''}</td><td data-l="Intent">${esc(r.intent)}</td><td class="r" data-l="${esc(us)}">${posCell(r.position, r.blocks)}</td><td data-l="Best competitor">${esc(r.rival) || '<span class="small">–</span>'}</td><td data-l="AI Overview">${aiCell(r.ai)}</td></tr>`).join('') : '<tr><td colspan="5" class="empty">Nothing here.</td></tr>'; };
 $('f-all').textContent = `All ${rows.length}`;
 render('all');
 document.querySelectorAll('.filters button').forEach(b => b.addEventListener('click', () => { document.querySelectorAll('.filters button').forEach(x => x.setAttribute('aria-pressed', x === b)); render(b.dataset.f); }));
-$('kw-note').textContent = D.rankings ? `"Not in top 10" means Germany-wide; city searches can differ for people in that city.${D.rankings.notCounted ? ` ${D.rankings.notCounted} ${D.rankings.notCounted === 1 ? 'keyword had a misread result page and is' : 'keywords had misread result pages and are'} not counted.` : ''}` : '';
+$('kw-note').textContent = D.rankings ? `City keywords are searched from their city, the rest from Germany as a whole. "In carousel" and "in map pack" mean Google shows ${us} in its comparison carousel or map instead of the classic top 10.${D.rankings.notCounted ? ` ${D.rankings.notCounted} ${D.rankings.notCounted === 1 ? 'keyword had a misread result page and is' : 'keywords had misread result pages and are'} not counted.` : ''}` : '';
 
 // Site health
 const H = D.health;

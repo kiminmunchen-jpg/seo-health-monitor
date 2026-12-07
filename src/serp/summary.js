@@ -8,7 +8,7 @@ const CTR = { 1: 0.28, 2: 0.15, 3: 0.10, 4: 0.07, 5: 0.05, 6: 0.04, 7: 0.03, 8: 
 const MAX_LINES = 8;
 const settings = $('Settings').first().json;
 const us = settings.ourBrand;
-const { results: all, failed, cost, skipped, changes, previousRun } = $('Compare with last run').first().json;
+const { results: all, failed, cost, skipped, changes, previousRun, unstable = [] } = $('Apply confirmations').first().json;
 // Keywords whose results page failed the data check are reported, not counted
 const doubtful = all.filter(r => r.suspicious);
 const results = all.filter(r => !r.suspicious);
@@ -33,6 +33,8 @@ const brands = settings.brands.map(b => {
 }).filter(b => b.top10 > 0).sort((a, b) => b.visibility - a.visibility);
 
 const missing = results.filter(r => !r.ourPosition && r.organicCount > 0).map(r => r.keyword);
+// Not in the classic top 10, but shown in Google's comparison carousel or map pack
+const inBlocks = results.filter(r => !r.ourPosition && (r.oursInCarousel || r.oursInMapPack));
 const ai = results.filter(r => r.aiOverview);
 const aiCited = ai.filter(r => r.oursCited);
 const wrongPage = results.filter(r => r.matchesSuggestion === 'no');
@@ -48,11 +50,13 @@ const report = [
   ...brands.map(b => `  ${b.brand.padEnd(20)} ${String(b.visibility).padStart(5)}%  top 3: ${b.top3}, top 10: ${b.top10}, avg #${b.avg.toFixed(1)}`),
   '', 'CHANGES', ...(changes.length ? changes.map(c => `  ${c.critical ? '!' : '+'} ${c.message}`) : ['  none']),
   '', `${us} NOT IN TOP 10 (${missing.length}): ${missing.join(', ') || '–'}`,
+  `  of which shown in the comparison carousel or map pack: ${inBlocks.length}${inBlocks.length ? ' – ' + inBlocks.map(r => r.keyword).join(', ') : ''}`,
+  `UNSTABLE (second fetch disagreed, not reported): ${unstable.map(u => `${u.keyword} (${u.first || '–'} / ${u.second || '–'})`).join('; ') || '–'}`,
   `AI OVERVIEW on ${ai.length} of ${n} keywords; ${us} cited in ${aiCited.length}`,
   `GOOGLE RANKS ANOTHER ${us} PAGE THAN SUGGESTED: ${wrongPage.map(r => `${r.keyword} → ${r.ourUrl}`).join('; ') || '–'}`,
   ...(failed.length ? ['', `FAILED (${failed.length}): ${failed.slice(0, 5).map(f => `${f.keyword}: ${f.reason}`).join('; ')}`] : []),
   ...(doubtful.length ? ['', `DATA CHECK FAILED (${doubtful.length}, not counted): ${doubtful.map(r => `${r.keyword} (${r.suspicious})`).join('; ')}`] : []),
-  '', 'PER KEYWORD (for checking)', ...all.map(r => `  ${r.keyword}: ${r.organicCount} organic [${r.topDomains}] · features: ${r.features}` +
+  '', 'PER KEYWORD (for checking)', ...all.map(r => `  ${r.keyword} (from ${r.location}): ${r.organicCount} organic [${r.topDomains}] · carousel: ${r.carousel.join(', ') || '–'} · map pack: ${r.mapPack.join(', ') || '–'} · features: ${r.features}` +
     (r.checkUrl ? `\n    as fetched: ${r.checkUrl}` : '')),
   `Cost: $${cost} (DataForSEO)${skipped ? `; ${skipped} keywords over the limit were skipped` : ''}`,
 ].join('\n');
@@ -75,7 +79,8 @@ const message = [
   ...(!previousRun ? ['First run: this week is the baseline. Changes are reported from the next run.']
     : changes.length ? [...bullets(crit, '🔴'), ...bullets(warn, '🟠'), ...bullets(good, '🟢')] : ['No notable moves since the last run.']),
   '', '<b>Share of voice</b> <i>(estimated share of organic top-10 clicks)</i>', `<pre>${esc(table.join('\n'))}</pre>`,
-  `${us} not in the top 10 for <b>${missing.length}</b> of ${n}${missing.length ? ': ' + esc(missing.slice(0, 5).join(', ')) + (missing.length > 5 ? ', …' : '') : ''}`,
+  `${us} not in the top 10 for <b>${missing.length}</b> of ${n}${inBlocks.length ? `, but shown in Google's carousel or map pack for <b>${inBlocks.length}</b> of them` : ''}`,
+  ...(unstable.length ? [`<i>${unstable.length} ${unstable.length === 1 ? 'move was' : 'moves were'} not confirmed by a second fetch and not reported</i>`] : []),
   `AI Overview on <b>${ai.length}</b> keywords · ${us} cited in <b>${aiCited.length}</b>`,
   ...(wrongPage.length ? [`Google ranks a different ${us} page than suggested for <b>${wrongPage.length}</b> keywords`] : []),
   ...(doubtful.length ? [`⚠️ <b>${doubtful.length}</b> keywords not counted: their results page looks misread (${esc(doubtful.slice(0, 3).map(r => r.keyword).join(', '))}${doubtful.length > 3 ? ', …' : ''})`] : []),

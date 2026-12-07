@@ -21,7 +21,7 @@ For every action give:
 
 ## Rules
 - Use only numbers that appear in FACTS or in a page you fetched. Never invent numbers, traffic, revenue or rankings.
-- "Not in top 10" is measured Germany-wide; for city keywords say it should be checked from that city.
+- City keywords are searched from that city, the rest from Germany as a whole. "only_in_google_blocks" means the brand is missing from the classic top 10 but Google shows it in its comparison carousel or map pack: that is not the same as being invisible.
 - Every action is checked automatically against the facts; actions with numbers that don't match are removed.
 - Answer with JSON only, in this shape:
 {"actions":[{"priority":"high","title":"...","owner":"SEO","area":"Rankings","evidence":"...","next_step":"...","guess":false}]}

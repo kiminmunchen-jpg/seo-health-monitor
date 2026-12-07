@@ -17,8 +17,11 @@ function createRunner() {
     const source = code ?? expand(file);
     const $input = { all: () => inputItems, first: () => inputItems[0] };
     const $ = name => {
-      if (!outputs[name]) throw new Error(`Node "${name}" hasn't been executed`);
-      return { all: () => outputs[name], first: () => outputs[name][0] };
+      if (!outputs[name]) {
+        const fail = () => { throw new Error(`Node "${name}" hasn't been executed`); };
+        return { isExecuted: false, all: fail, first: fail };
+      }
+      return { isExecuted: true, all: () => outputs[name], first: () => outputs[name][0] };
     };
     const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
     const fn = new AsyncFunction('$input', '$', 'URL', source);

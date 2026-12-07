@@ -14,4 +14,7 @@ return results.map(r => ({ json: {
   ai_overview: r.aiOverview,
   sixt_in_ai_overview: r.oursCited,
   ranking_page_matches: r.matchesSuggestion,
+  sixt_in_carousel: r.oursInCarousel,     // Google's comparison carousel ("compare_sites")
+  sixt_in_map_pack: r.oursInMapPack,      // Google's map pack ("local_pack")
+  location: r.location,
 } }));

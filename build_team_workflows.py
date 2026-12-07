@@ -317,6 +317,8 @@ def serp_watch(local):
            "SIXT down 3+ positions, a competitor moving ahead, a lost AI Overview citation.\n\n"
            "**After import:** choose your *DataForSEO* Basic Auth credential in *Google top 10 (DataForSEO)*, and the data table "
            "*serp_positions* in *Load history* and *Save results*, and *serp_share* in *Save share of voice*. "
+           "Choose the DataForSEO credential in *Confirm with second fetch* too: every keyword with a change is fetched "
+           "once more, and only changes both fetches agree on are reported. "
            "Market, brands and the keyword limit are in *Settings*.",
            0, -380, 1300, 280)
     manual = f.manual(0, 0, "Run now")
@@ -330,21 +332,27 @@ def serp_watch(local):
     results = f.code("Read results", "serp/read_results.js", 1100, 100)
     history = f.table("Load history", "get", 1320, 100, alwaysOutputData=True)
     compare = f.code("Compare with last run", "serp/compare.js", 1540, 100)
-    rows = f.code("Prepare rows", "serp/prepare_rows.js", 1760, -100)
-    save = f.table("Save results", "insert", 1980, -100)
-    sheet_rows = f.code("Rows for the sheet", "serp/rows_for_sheet.js", 1760, 100)
-    write = f.sheets("Write rankings to the sheet", "update", "Keywords", 1980, 100, matching_column="Keyword")
-    summary = f.code("Summary", "serp/summary.js", 1760, 300)
-    send = f.if_true("Send message?", "={{ $json.notify }}", 1980, 300)
-    tg = f.telegram("Telegram summary", "={{ $('Summary').first().json.message }}", 2200, 240, html=True)
-    share = f.code("Share rows", "serp/share_rows.js", 1980, 480)
-    save_share = f.table("Save share of voice", "insert", 2200, 480)
+    anything = f.if_true("Anything to confirm?", "={{ $json.changes.length > 0 }}", 1760, 100)
+    requests = f.code("Confirm requests", "serp/confirm_requests.js", 1980, -20)
+    again = f.http_basic("Confirm with second fetch", "POST", "https://api.dataforseo.com/v3/serp/google/organic/live/advanced",
+                         "={{ JSON.stringify($json.body) }}", 2200, -20, "dataForSeo")
+    apply = f.code("Apply confirmations", "serp/apply_confirmations.js", 2420, 100)
+    rows = f.code("Prepare rows", "serp/prepare_rows.js", 2640, -100)
+    save = f.table("Save results", "insert", 2860, -100)
+    sheet_rows = f.code("Rows for the sheet", "serp/rows_for_sheet.js", 2640, 100)
+    write = f.sheets("Write rankings to the sheet", "update", "Keywords", 2860, 100, matching_column="Keyword")
+    summary = f.code("Summary", "serp/summary.js", 2640, 300)
+    send = f.if_true("Send message?", "={{ $json.notify }}", 2860, 300)
+    tg = f.telegram("Telegram summary", "={{ $('Summary').first().json.message }}", 3080, 240, html=True)
+    share = f.code("Share rows", "serp/share_rows.js", 2860, 480)
+    save_share = f.table("Save share of voice", "insert", 3080, 480)
     f.link(manual, settings)
     f.link(hook, settings)
     f.chain(summary, share, save_share)
-    f.chain(weekly, settings, read, pick, serp, results, history, compare, rows, save)
-    f.chain(compare, sheet_rows, write)
-    f.chain(compare, summary, send)
+    f.chain(weekly, settings, read, pick, serp, results, history, compare, anything, requests, again, apply, rows, save)
+    f.link(anything, apply, 1)  # nothing changed: no second fetch
+    f.chain(apply, sheet_rows, write)
+    f.chain(apply, summary, send)
     f.link(send, tg, 0)
     return f
 

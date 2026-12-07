@@ -101,11 +101,15 @@ function buildDashboardData(inp) {
     top3: counted.filter(r => num(r.sixt_position) > 0 && num(r.sixt_position) <= 3).length,
     aiPresent: counted.filter(r => truthy(r.ai_overview)).length,
     aiCited: counted.filter(r => truthy(r.sixt_in_ai_overview)).length,
+    // Not in the classic top 10, but in Google's comparison carousel or map pack
+    inBlocks: counted.filter(r => num(r.sixt_position) === 0 && (truthy(r.sixt_in_carousel) || truthy(r.sixt_in_map_pack))).length,
     rows: serpRows.map(r => {
       const p = num(r.sixt_position), cp = num(r.competitor_position);
       return { keyword: r.keyword, intent: (sheetByKw[norm(r.keyword)] || {}).Intent || '',
         position: p, rival: r.best_competitor && cp > 0 ? `${r.best_competitor} #${cp}` : '',
-        ai: !truthy(r.ai_overview) ? 0 : truthy(r.sixt_in_ai_overview) ? 2 : 1 };
+        ai: !truthy(r.ai_overview) ? 0 : truthy(r.sixt_in_ai_overview) ? 2 : 1,
+        blocks: [truthy(r.sixt_in_carousel) ? 'carousel' : '', truthy(r.sixt_in_map_pack) ? 'map pack' : ''].filter(Boolean),
+        from: r.location || '' };
     }),
   } : null;
   const shareRuns = runIds(share);
@@ -186,7 +190,8 @@ function buildDashboardData(inp) {
     note: prevOurs ? `${ours.share >= prevOurs.share ? '+' : ''}${round1(ours.share - prevOurs.share)} pts since last run`
       : second ? `${second.brand}: ${second.share}%` : '' });
   if (rankings) {
-    kpis.push({ label: `${us} in top 10`, value: `${rankings.top10} / ${rankings.keywords}`, note: `${rankings.top3} of them in the top 3`, warn: false });
+    kpis.push({ label: `${us} in top 10`, value: `${rankings.top10} / ${rankings.keywords}`,
+      note: `${rankings.top3} in the top 3${rankings.inBlocks ? ` · ${rankings.inBlocks} more in Google's carousel or map` : ''}`, warn: false });
     kpis.push({ label: 'Cited in AI Overviews', value: `${rankings.aiCited} / ${rankings.keywords}`, note: `AI Overview on ${rankings.aiPresent} of ${rankings.keywords}`, warn: rankings.aiCited < rankings.aiPresent / 2 });
   }
   if (health) kpis.push({ label: 'Pages with problems', value: `${health.withProblems} / ${health.pages}`,

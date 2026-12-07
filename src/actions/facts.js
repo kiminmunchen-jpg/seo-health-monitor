@@ -18,7 +18,10 @@ const facts = {
   markets: { domains_checked: d.markets.length, problems: d.markets.filter(m => !m.ok).map(m => ({ domain: m.domain, problems: m.problems })) },
   rankings: R && { keywords_counted: R.keywords, not_counted_misread: R.notCounted, in_top_10: R.top10, in_top_3: R.top3,
     ai_overview_present: R.aiPresent, cited_in_ai_overview: R.aiCited,
-    not_in_top_10: R.rows.filter(r => r.position === 0).map(r => r.keyword),
+    // City keywords are searched from that city; "only in Google's blocks" = not in the classic top 10 but shown
+    // in the comparison carousel or map pack
+    not_in_top_10: R.rows.filter(r => r.position === 0 && !r.blocks.length).map(r => r.keyword),
+    only_in_google_blocks: R.rows.filter(r => r.position === 0 && r.blocks.length).map(r => ({ keyword: r.keyword, shown_in: r.blocks.join(' + ') })),
     not_cited_in_ai_overview: R.rows.filter(r => r.ai === 1).map(r => r.keyword),
     competitor_ahead: R.rows.filter(r => r.rival && (r.position === 0 || Number((r.rival.match(/#(\d+)/) || [])[1]) < r.position))
       .map(r => ({ keyword: r.keyword, [us]: r.position || 'not in top 10', best_competitor: r.rival })) },

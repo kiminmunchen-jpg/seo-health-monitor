@@ -6,6 +6,19 @@ const settings = {
   market: 'Germany (German)',
   locationName: 'Germany',
   languageName: 'German',
+  seDomain: 'google.de',
+  // Keywords that name one of these cities are searched from that city (GPS point, as DataForSEO's
+  // location_coordinate "latitude,longitude,radius"), so the results match what people there see.
+  // Everything else, and foreign destinations like Mallorca, is searched from Germany as a whole.
+  cities: [
+    { name: 'München', match: ['muenchen', 'munchen', 'munich'], coordinate: '48.1374,11.5755,200' },
+    { name: 'Berlin', match: ['berlin'], coordinate: '52.5200,13.4050,200' },
+    { name: 'Hamburg', match: ['hamburg'], coordinate: '53.5511,9.9937,200' },
+    { name: 'Köln', match: ['koeln', 'koln', 'cologne'], coordinate: '50.9375,6.9603,200' },
+    { name: 'Frankfurt', match: ['frankfurt'], coordinate: '50.1109,8.6821,200' },
+    { name: 'Düsseldorf', match: ['duesseldorf', 'dusseldorf'], coordinate: '51.2277,6.7735,200' },
+    { name: 'Stuttgart', match: ['stuttgart'], coordinate: '48.7758,9.1829,200' },
+  ],
   device: 'desktop',
   // Each keyword costs one Live request ($0.002 at DataForSEO's list price): 40 keywords ≈ $0.08 a run
   maxKeywords: 40,

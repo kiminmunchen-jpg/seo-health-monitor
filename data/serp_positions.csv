@@ -1,2 +1,2 @@
-run_id,keyword,cluster,sixt_position,sixt_url,best_competitor,competitor_position,top3,ads_by,ai_overview,sixt_in_ai_overview,ranking_page_matches
-example,mietwagen beispiel,example,1,https://www.sixt.de/,Europcar,2,sixt.de | europcar.de | check24.de,SIXT | Check24,true,true,yes
+run_id,keyword,cluster,sixt_position,sixt_url,best_competitor,competitor_position,top3,ads_by,ai_overview,sixt_in_ai_overview,ranking_page_matches,sixt_in_carousel,sixt_in_map_pack,location
+example,mietwagen beispiel,example,1,https://www.sixt.de/,Europcar,2,sixt.de | europcar.de | check24.de,SIXT | Check24,true,true,yes,false,false,Germany
