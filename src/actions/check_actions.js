@@ -71,5 +71,10 @@ for (const a of kept) if (a.priority === 'high' && ++highs > MAX_HIGH) a.priorit
 kept.sort((x, y) => PRIORITIES.indexOf(x.priority) - PRIORITIES.indexOf(y.priority));
 const runId = new Date().toISOString();
 const final = kept.slice(0, MAX_ACTIONS);
-if (!final.length) return []; // nothing valid: keep last week's list
-return final.map((a, i) => ({ json: { run_id: runId, rank: i + 1, ...a }, pairedItem: { item: 0 } }));
+// Everything that happened is visible in this node's output: what was kept, and what was removed and why
+// (by the reviewer in "Apply review" and by the rules here). "Rows to save" keeps only the table columns.
+const review = out.review || { applied: false };
+const summary = { kept: final.length, removed_by_rules: removed, removed_by_reviewer: review.dropped || [],
+  downgraded_by_reviewer: review.downgraded || [], reviewer_ran: !!review.applied };
+if (!final.length) return [{ json: { run_id: null, ...summary } }]; // nothing valid: nothing is saved, last week's list stays
+return final.map((a, i) => ({ json: { run_id: runId, rank: i + 1, ...a, ...(i === 0 ? { check: summary } : {}) }, pairedItem: { item: 0 } }));

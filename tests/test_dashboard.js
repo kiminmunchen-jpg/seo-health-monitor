@@ -97,7 +97,9 @@ const tables = {
     { priority: 'medium', title: 'Improve the Hauptbahnhof page', owner: 'Content', area: 'Rankings', evidence: 'Europcar #1, SIXT #6. The title is probably too generic.', next_step: 'See https://www.europcar.de/x', guess: false },
     { priority: 'medium', title: 'Improve the Hauptbahnhof page', owner: 'Content', area: 'Rankings', evidence: 'Europcar #1, SIXT #6. The title is probably too generic (63 characters).', next_step: 'Compare with the Europcar page.', guess: false },
   ] }) + '\n```', intermediateSteps: [{ action: { tool: 'fetch' }, observation: '<title>Mietwagen Berlin Hbf – 63 Zeichen</title>' }] };
-  const checked = (await run('actions/check_actions.js', 'Check actions', [{ json: agent }])).map(r => r.json);
+  const checkedFull = (await run('actions/check_actions.js', 'Check actions', [{ json: agent }])).map(r => r.json);
+  assert.deepStrictEqual(checkedFull[0].check.removed_by_rules.map(r => r.why), ['numbers not in the data: 12000', "URL outside the brand's domains: https://www.europcar.de/x"]);
+  const checked = (await run('actions/rows_to_save.js', 'Rows to save', checkedFull.map(json => ({ json })))).map(r => r.json);
   assert.deepStrictEqual(checked.map(a => a.title), ['Fix the bg-BG hreflang', 'Improve the Hauptbahnhof page', 'Check city rankings from Berlin'],
     'invented numbers and outside URLs removed, high first');
   assert.strictEqual(checked[1].is_guess, true, '"probably" makes it a guess');
@@ -114,6 +116,7 @@ const tables = {
     { priority: 'high', title: 'Check city rankings from Berlin', owner: 'SEO', area: 'Rankings', evidence: 'mietwagen berlin: not in top 10.', next_step: 'Search from Berlin.', guess: false },
   ] }), intermediateSteps: [] };
   const q = (await run('actions/check_actions.js', 'Check actions', [{ json: real }])).map(r => r.json);
+  assert.strictEqual(q[0].check.removed_by_rules.length, 3);
   assert.deepStrictEqual(q.map(a => [a.title, a.priority]), [
     ['Fix bg-BG hreflang tags', 'high'], ['Win AI Overview citations', 'high'], ['Check city rankings from Berlin', 'medium'],
   ], 'keyword density, unchecked new page and backlinks removed; only 2 high');
@@ -135,7 +138,7 @@ const tables = {
   assert.strictEqual(noReview.output, real.output, 'no review: list unchanged');
   assert.strictEqual(noReview.review.applied, false);
   const nothing = await run('actions/check_actions.js', 'Check actions', [{ json: { output: 'sorry' } }]);
-  assert.deepStrictEqual(nothing, [], 'nothing valid: last list stays');
+  assert.deepStrictEqual(await run('actions/rows_to_save.js', 'Rows to save', nothing), [], 'nothing valid: nothing saved, last list stays');
 
   // The saved actions show up on the dashboard
   outputs['Read keyword sheet'] = tables['Read keyword sheet'].map(json => ({ json }));
