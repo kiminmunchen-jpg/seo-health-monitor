@@ -224,6 +224,9 @@ const matched = clusters.map(c => {
     suggestedPage = best.url;
     check = useArticle ? 'Weak match, and only a help or guide article – please review' : 'Weak match – please review';
   }
+  // A brand search ("sixt kundenservice") is never a content gap: the brand ranks for its own name, and pages
+  // like contact or opening hours are often missing from sitemaps. It needs a person to check.
+  else if (c.intent === 'navigational') check = `Brand search: no matching page in ${pages.length} sitemap URLs – check manually`;
   else { gap = true; check = `No fitting page among ${pages.length} URLs – possible content gap`; }
 
   return { ...c, topWords: weighted.map(([w]) => w), suggestedPage, matchScore: rounded, gap, pageCheck: check };

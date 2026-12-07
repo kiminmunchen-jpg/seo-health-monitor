@@ -73,7 +73,7 @@ const tables = {
   assert.ok(data.headline.text.includes('problems on 3 of 3 pages, with 1 critical change'));
   assert.deepStrictEqual(data.kpis.map(k => k.value), ['6.5%', '2 / 3', '2 / 3', '3 / 3']);
   // Keywords sheet
-  assert.deepStrictEqual([data.keywords.total, data.keywords.groups, data.keywords.review, data.keywords.gaps.length, data.keywords.total - data.keywords.clustered], [4, 3, 1, 1, 1]);
+  assert.deepStrictEqual([data.keywords.total, data.keywords.groups, data.keywords.review, data.keywords.gaps.length, data.keywords.total - data.keywords.clustered], [4, 3, 1, 0, 1], 'the brand search is not a gap');
   // Status lights: health ran today, action list never
   assert.deepStrictEqual(data.status.map(s => [s.key, s.ok]), [['health', true], ['markets', true], ['keywords', true], ['ads', true], ['serp', true], ['actions', false]]);
   assert.strictEqual(data.status.find(s => s.key === 'actions').when, 'never');
@@ -104,6 +104,23 @@ const tables = {
   assert.strictEqual(checked[2].owner, 'SEO');
   assert.strictEqual(checked[2].area, 'Rankings');
   assert.deepStrictEqual(Object.keys(checked[0]), ['run_id', 'rank', 'priority', 'title', 'owner', 'area', 'evidence', 'next_step', 'is_guess']);
+  // Real list from 7 Dec: right numbers, but outdated or unchecked advice
+  const real = { output: JSON.stringify({ actions: [
+    { priority: 'high', title: 'Fix bg-BG hreflang tags', owner: 'Dev', area: 'Site health', evidence: 'hreflang bg-BG → sixt.bg returns 301 on 2 pages.', next_step: 'Use the final URL.', guess: false },
+    { priority: 'high', title: 'Improve rankings for Berlin keywords', owner: 'SEO + Content', area: 'Rankings', evidence: 'mietwagen berlin: not in top 10, Check24 #4.', next_step: 'Audit the Berlin page for keyword density and internal links.', guess: false },
+    { priority: 'high', title: 'Create a dedicated landing page for customer service', owner: 'Content', area: 'Keywords', evidence: 'sixt kundenservice is listed as a content gap.', next_step: 'Create a new page.', guess: false },
+    { priority: 'medium', title: 'Improve visibility for Mallorca', owner: 'SEO', area: 'Rankings', evidence: 'mietwagen berlin: not in top 10.', next_step: 'Review the backlink profile.', guess: false },
+    { priority: 'high', title: 'Win AI Overview citations', owner: 'Content', area: 'Rankings', evidence: 'Cited in 2 of 3 AI Overviews.', next_step: 'Add structured data to the pages.', guess: false },
+    { priority: 'high', title: 'Check city rankings from Berlin', owner: 'SEO', area: 'Rankings', evidence: 'mietwagen berlin: not in top 10.', next_step: 'Search from Berlin.', guess: false },
+  ] }), intermediateSteps: [] };
+  const q = (await run('actions/check_actions.js', 'Check actions', [{ json: real }])).map(r => r.json);
+  assert.deepStrictEqual(q.map(a => [a.title, a.priority]), [
+    ['Fix bg-BG hreflang tags', 'high'], ['Win AI Overview citations', 'high'], ['Check city rankings from Berlin', 'medium'],
+  ], 'keyword density, unchecked new page and backlinks removed; only 2 high');
+  assert.strictEqual(q[1].is_guess, true, 'structured data for AI Overviews is a guess');
+  const withFetch = (await run('actions/check_actions.js', 'Check actions', [{ json: { ...real, intermediateSteps: [{ observation: '<title>Kontakt</title>' }] } }])).map(r => r.json);
+  assert.ok(withFetch.some(a => a.title.startsWith('Create a dedicated')), 'after looking at a page, a new-page action is allowed');
+  assert.ok(!facts.facts.keywords.content_gaps.includes('sixt kundenservice'), 'brand searches are never content gaps');
   const nothing = await run('actions/check_actions.js', 'Check actions', [{ json: { output: 'sorry' } }]);
   assert.deepStrictEqual(nothing, [], 'nothing valid: last list stays');
 

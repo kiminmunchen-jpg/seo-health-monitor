@@ -127,7 +127,7 @@ function buildDashboardData(inp) {
     clustered: sheet.filter(r => String(r.Cluster || '').trim()).length,
     groups: new Set(sheet.map(r => String(r.Cluster || '').trim()).filter(Boolean)).size,
     intents: Object.entries(intents).sort((a, b) => b[1] - a[1]),
-    gaps: sheet.filter(r => truthy(r['Content gap'])).map(r => r.Keyword),
+    gaps: sheet.filter(r => truthy(r['Content gap']) && r.Intent !== 'navigational').map(r => r.Keyword), // brand searches never count
     review: sheet.filter(r => /review/i.test(r['Page check'] || '')).length,
     helpOnlyGroups: new Set(sheet.filter(r => /help or guide article/i.test(r['Page check'] || '')).map(r => r.Cluster)).size,
     lastClustered: sheet.map(r => toDate(r['Clustered at (UTC)'])).filter(Boolean).sort((a, b) => b - a)[0] || null,

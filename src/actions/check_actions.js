@@ -9,6 +9,12 @@ const OWNERS = ['SEO', 'Dev', 'Content', 'SEO + Dev', 'SEO + Content'];
 const AREAS = ['Rankings', 'Site health', 'Markets', 'Keywords', 'Competitor ads'];
 const { facts } = $('Facts').first().json;
 const out = $input.first().json;
+const fetched = (out.intermediateSteps || []).length > 0;  // did the agent look at any page?
+const OUTDATED = /\b(keyword density|meta keywords?|keyword stuffing)\b/i;
+const BACKLINKS = /\bback-?links?\b|\blink building\b/i;
+const CREATE_PAGE = /\b(create|build|launch|draft)\b[^.]{0,40}\b(new |dedicated |commercial )?(landing )?pages?\b/i;
+const SPECULATIVE = /\b(structured data|schema markup|schema\.org|content length|word count)\b/i;
+const MAX_HIGH = 2;
 
 // Numbers the agent may use: everything in the facts and in the pages it fetched
 const allowed = new Set();
@@ -46,9 +52,12 @@ for (const a of actions) {
     const urls = (text.match(/https?:\/\/[^\s"')]+/g) || []).filter(u => !ownDomain(u) && !factText.includes(u.toLowerCase()));
     if (unknown.length) why = `numbers not in the data: ${unknown.join(', ')}`;
     else if (urls.length) why = `URL outside the brand's domains: ${urls[0]}`;
+    else if (OUTDATED.test(text)) why = 'outdated tactic (keyword density, meta keywords)';
+    else if (BACKLINKS.test(title) || BACKLINKS.test(next)) why = 'backlink work without any link data';
+    else if (CREATE_PAGE.test(`${title} ${next}`) && !fetched) why = 'creates a page without checking for an existing one first';
   }
   if (why) { removed.push({ title, why }); continue; }
-  const guessWords = /\b(likely|probably|may|might|could|possibly|suggests?)\b/i.test(`${evidence} ${next}`);
+  const guessWords = /\b(likely|probably|may|might|could|possibly|suggests?)\b/i.test(`${evidence} ${next}`) || SPECULATIVE.test(`${title} ${next}`);
   kept.push({
     priority, title,
     owner: OWNERS.find(o => o.toLowerCase() === String(a.owner || '').toLowerCase()) || 'SEO',
@@ -56,6 +65,9 @@ for (const a of actions) {
     evidence, next_step: next, is_guess: a.guess === true || guessWords,
   });
 }
+// At most two high priorities: the rest become medium, in the agent's own order
+let highs = 0;
+for (const a of kept) if (a.priority === 'high' && ++highs > MAX_HIGH) a.priority = 'medium';
 kept.sort((x, y) => PRIORITIES.indexOf(x.priority) - PRIORITIES.indexOf(y.priority));
 const runId = new Date().toISOString();
 const final = kept.slice(0, MAX_ACTIONS);

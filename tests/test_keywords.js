@@ -166,6 +166,8 @@ const { createRunner, fakeWeb } = require('./harness');
   assert.strictEqual(page('munich branch'), '/mietwagen/deutschland/muenchen/', 'not the ride or truck page');
   assert.strictEqual(page('munich'), '/mietwagen/deutschland/muenchen/');
   assert.strictEqual(page('customer service'), '', 'never the Tallinn delivery-service page');
+  assert.strictEqual(r['customer service'].gap, false, 'a brand search is never a content gap');
+  assert.match(r['customer service'].pageCheck, /^Brand search/);
   assert.ok(!page('munich branch').includes('langzeitmiete'), 'opening hours are not long-term rental');
   assert.strictEqual(page('age'), '/mietwagen-ab-18-jahren/');
   assert.strictEqual(page('vans mixed'), '/lkw-mieten', 'general van keyword split from the Munich one: no Munich page for it');

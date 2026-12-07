@@ -26,7 +26,10 @@ const facts = {
     competitor_ahead: R.rows.filter(r => r.rival && (r.position === 0 || Number((r.rival.match(/#(\d+)/) || [])[1]) < r.position))
       .map(r => ({ keyword: r.keyword, [us]: r.position || 'not in top 10', best_competitor: r.rival })) },
   share_of_voice: d.sov && d.sov.brands.slice(0, 8).map(b => ({ brand: b.brand, share_percent: b.share, top3: b.top3, top10: b.top10 })),
-  keywords: { total: d.keywords.total, groups: d.keywords.groups, content_gaps: d.keywords.gaps,
+  // Brand searches are never content gaps (older sheet rows may still say so)
+  keywords: { total: d.keywords.total, groups: d.keywords.groups,
+    content_gaps: sheet.filter(r => String(r['Content gap']).toLowerCase() === 'true' && r.Intent !== 'navigational').map(r => r.Keyword),
+    known_limits: 'Keywords are matched to pages from the XML sitemaps only. Real landing pages can exist outside them (for example under /mietservice/), so a "content gap" or "only a help article" can also mean "page exists but is missing from the sitemap".',
     rows_to_review: sheet.filter(r => /review/i.test(r['Page check'] || '')).map(r => ({ keyword: r.Keyword, suggested_page: r['Suggested page'], check: r['Page check'] })),
     only_help_articles: [...new Set(sheet.filter(r => /help or guide article/i.test(r['Page check'] || '')).map(r => r.Cluster))] },
   competitor_ads: d.ads && d.ads.countries.slice(0, 3).map(c => ({ country: c.name, brands: c.rows.map(r => ({ brand: r.brand, active_ads: r.active, new_ads: r.fresh })) })),
