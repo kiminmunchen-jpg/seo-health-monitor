@@ -409,7 +409,8 @@ def action_list(local):
     hook = f.webhook("Run from dashboard", "run-actions", 0, 400)
     loads = load_tables(f, 220, 200)
     facts = f.code("Facts", "actions/facts.js", 1760, 200)
-    agent = f.agent("SEO agent", "={{ $json.prompt }}", "actions/ai_instructions.md", 1980, 200, max_iterations=6, steps=True)
+    # 4 steps at most: think, fetch, fetch, answer. Keeps the agent under the free tier's 5 requests per minute.
+    agent = f.agent("SEO agent", "={{ $json.prompt }}", "actions/ai_instructions.md", 1980, 200, max_iterations=4, steps=True)
     model = f.gemini("Google Gemini Chat Model", 1940, 420)
     tool = f.fetch_tool("Fetch page (read-only)", 2100, 420)
     reviewer = f.agent("Second-opinion reviewer",
